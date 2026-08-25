@@ -9,6 +9,17 @@ import sys
 from pathlib import Path
 
 
+def write_locale_manifest(output, base_path, locales, locale_entries=()):
+    lines = ["", "[multilocale]", f"{base_path}/res/multilocale.txt"]
+    for locale in locales:
+        for entry in locale_entries:
+            lines.append(f"{entry}{locale}@JAREXT@")
+            lines.append(f"{entry}{locale}.manifest")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main(argv):
     parser = argparse.ArgumentParser(
         description="Generate locale-manifest.in for chrome multilocale packaging."
@@ -19,14 +30,9 @@ def main(argv):
     parser.add_argument("--locale-entries", nargs="*", default=[])
     args = parser.parse_args(argv)
 
-    lines = ["", "[multilocale]", f"{args.base_path}/res/multilocale.txt"]
-    for locale in args.locales:
-        for entry in args.locale_entries:
-            lines.append(f"{entry}{locale}@JAREXT@")
-            lines.append(f"{entry}{locale}.manifest")
-
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_locale_manifest(
+        args.output, args.base_path, args.locales, args.locale_entries
+    )
 
 
 if __name__ == "__main__":
