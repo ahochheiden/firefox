@@ -94,6 +94,8 @@ skip-if = ["os == 'win'"] # The action and its tests create symlinks, which Wind
 
 ["backend/test_l10n_stage.py"]
 
+["backend/test_ninja_rust_tests.py"]
+
 ["backend/test_partialconfigenvironment.py"]
 
 ["backend/test_recursivemake.py"]
