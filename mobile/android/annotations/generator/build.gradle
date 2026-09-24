@@ -57,11 +57,19 @@ abstract class JniRoots extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     abstract DirectoryProperty getSources()
 
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getKotlinSources()
+
     @OutputFile
     abstract RegularFileProperty getOutput()
 
     @TaskAction
     void run() {
+        def kotlin = kotlinSources.files.find { it.getText("UTF-8").contains("WrapForJNI") }
+        if (kotlin) {
+            throw new GradleException("${kotlin} uses @WrapForJNI, but the JNI wrapper generator only reads Java sources")
+        }
         def roots = sources.get().asFileTree.matching { include "**/*.java" }.files
             .findAll { it.getText("UTF-8").contains("WrapForJNI") }
             .collect { it.path }
@@ -145,6 +153,7 @@ def aidl = tasks.register("aidl", Aidl) {
 
 def jniRoots = tasks.register("jniRoots", JniRoots) {
     sources = new File(geckoviewSources, "java")
+    kotlinSources.from(fileTree(new File(geckoviewSources, "java")) { include "**/*.kt" })
     output = layout.buildDirectory.file("jni.roots")
 }
 

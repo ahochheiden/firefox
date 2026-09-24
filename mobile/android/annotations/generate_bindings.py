@@ -12,7 +12,7 @@ GENERATOR_PROJECT = "mobile/android/annotations/generator"
 INPUTS = [
     (GENERATOR_PROJECT, ".gradle"),
     ("mobile/android/annotations/src/main/java", ".java"),
-    ("mobile/android/geckoview/src/main/java", ".java"),
+    ("mobile/android/geckoview/src/main/java", (".java", ".kt")),
     ("mobile/android/geckoview/src/main/aidl", ".aidl"),
 ]
 
