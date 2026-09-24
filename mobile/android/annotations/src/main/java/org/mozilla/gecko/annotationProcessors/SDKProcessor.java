@@ -4,9 +4,6 @@
 
 package org.mozilla.gecko.annotationProcessors;
 
-import com.android.tools.lint.LintCliClient;
-import com.android.tools.lint.checks.ApiLookup;
-import com.android.tools.lint.client.api.LintClient;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -89,7 +86,7 @@ public class SDKProcessor {
           + "// will cause your build to fail.\n"
           + "\n";
 
-  private static ApiLookup sApiLookup;
+  private static ApiVersions sApiLookup;
   private static int sMaxSdkVersion;
 
   private static class ParseException extends Exception {
@@ -225,11 +222,7 @@ public class SDKProcessor {
     sMaxSdkVersion = Integer.parseInt(args[1]);
     final String outdir = args[2];
 
-    final LintCliClient lintClient = new LintCliClient(LintClient.CLIENT_CLI);
-    sApiLookup = ApiLookup.getOrNull(lintClient, null);
-    if (sApiLookup == null) {
-      throw new IllegalStateException("Could not load the lint API database");
-    }
+    sApiLookup = new ApiVersions(new File(sdkJar.getParentFile(), "data/api-versions.xml"));
 
     for (int argIndex = 3; argIndex < args.length; argIndex += 2) {
       final String configFile = args[argIndex];
@@ -313,14 +306,11 @@ public class SDKProcessor {
 
   private static int getAPIVersion(Class<?> cls, Member m) {
     if (m instanceof Method || m instanceof Constructor) {
-      return sApiLookup
-          .getMethodVersions(
-              cls.getName().replace('.', '/'), Utils.getMemberName(m), Utils.getSignature(m))
-          .min();
+      return sApiLookup.getMethodVersion(
+          cls.getName().replace('.', '/'), Utils.getMemberName(m), Utils.getSignature(m));
     } else if (m instanceof Field) {
-      return sApiLookup
-          .getFieldVersions(Utils.getClassDescriptor(m.getDeclaringClass()), m.getName())
-          .min();
+      return sApiLookup.getFieldVersion(
+          Utils.getClassDescriptor(m.getDeclaringClass()), m.getName());
     } else {
       throw new IllegalArgumentException("expected member to be Method, Constructor, or Field");
     }
