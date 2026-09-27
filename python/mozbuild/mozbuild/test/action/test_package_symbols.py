@@ -77,6 +77,17 @@ class TestPackageSymbols(unittest.TestCase):
             ],
         )
 
+    def test_archive_simple_package_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = mozpath.join(tmp, "dist")
+            with _patched(tmp, environ={"MOZ_SIMPLE_PACKAGE_NAME": "target"}) as calls:
+                package_symbols.main([])
+
+        self.assertEqual(
+            calls["archive"].call_args_list[0].args[0][0],
+            mozpath.join(dist, "target.crashreporter-symbols.zip"),
+        )
+
     def test_archive_ui_locale(self):
         with tempfile.TemporaryDirectory() as tmp:
             dist = mozpath.join(tmp, "dist")

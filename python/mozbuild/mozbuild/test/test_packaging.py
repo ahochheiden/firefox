@@ -8,6 +8,7 @@ from mozbuild.packaging import (
     NO_PKG_FILES,
     PackagePaths,
     all_locales,
+    configured_package_paths,
     echo_command,
     jsshell_name,
     langpack_basename,
@@ -235,6 +236,16 @@ def test_package_paths_simple_name():
     assert paths.basename == "target"
     assert paths.package == "target.zip"
     assert paths.sourcestamp_file == "/obj/dist/target.txt"
+
+
+def test_configured_package_paths_simple_name():
+    paths = configured_package_paths(
+        substs=_SUBSTS,
+        topobjdir="/obj",
+        environ={"MOZ_SIMPLE_PACKAGE_NAME": "target"},
+    )
+
+    assert paths.basename == "target"
 
 
 def test_all_locales():
