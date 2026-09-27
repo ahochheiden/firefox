@@ -10,7 +10,6 @@ crate whose compilation is not deterministic, which breaks sccache sharing even
 when the final binaries are identical.
 """
 
-import argparse
 import glob
 import hashlib
 import os
@@ -18,6 +17,8 @@ import sys
 
 import buildconfig
 import mozpack.path as mozpath
+
+from mozbuild.packaging import configured_package_paths
 
 EXTENSIONS = (".rlib", ".rmeta", ".so", ".dylib", ".dll")
 
@@ -34,11 +35,10 @@ def deps_dirs(topobjdir):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", help="File to write the list to")
-    args = parser.parse_args(argv)
-
     topobjdir = buildconfig.topobjdir
+    paths = configured_package_paths(substs=buildconfig.substs, topobjdir=topobjdir)
+    output = mozpath.join(paths.pkg_output_dir, paths.rust_artifact_hashes_file)
+
     entries = []
     for deps in deps_dirs(topobjdir):
         for name in os.listdir(deps):
@@ -51,10 +51,10 @@ def main(argv):
                     h.update(chunk)
             entries.append((mozpath.relpath(path, topobjdir), h.hexdigest()))
 
-    with open(args.output, "w") as fh:
+    with open(output, "w") as fh:
         for path, digest in sorted(entries):
             fh.write(f"{digest}  {path}\n")
-    print(f"Hashed {len(entries)} Rust artifacts into {args.output}")
+    print(f"Hashed {len(entries)} Rust artifacts into {output}")
 
 
 if __name__ == "__main__":
