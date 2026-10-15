@@ -43,15 +43,11 @@ ifeq ($(MOZ_BUILD_APP),tools/rusttests)
 ALL_TIERS := pre-export export pre-compile rusttests
 else
 # All possible tiers
-ALL_TIERS := pre-export export pre-compile rust compile misc libs android-stage-package android-archive-geckoview tools check
+ALL_TIERS := pre-export export pre-compile rust compile misc libs tools check
 endif
 
 # All tiers that may be used manually via `mach build $tier`
 RUNNABLE_TIERS := $(ALL_TIERS)
-ifneq ($(MOZ_BUILD_APP),mobile/android)
-RUNNABLE_TIERS := $(filter-out android-stage-package,$(RUNNABLE_TIERS))
-RUNNABLE_TIERS := $(filter-out android-archive-geckoview,$(RUNNABLE_TIERS))
-endif
 
 # All tiers that run automatically on `mach build`
 TIERS := $(filter-out pre-compile check,$(RUNNABLE_TIERS))
