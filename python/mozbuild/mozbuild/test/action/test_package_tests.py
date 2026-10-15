@@ -227,6 +227,33 @@ class TestPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(FileNotFoundError, "No gtest buildid file"):
             self._stage(TEST_PKGS_TARZST=["common", "gtest"])
 
+    def test_package_tests_manifest(self):
+        manifest = mozpath.join(self.topobjdir, "dist", "test_packages.json")
+        self._write(manifest)
+        paths = mock.Mock(basename="firefox", test_packages_file=manifest)
+        with mock.patch.object(package_tests.subprocess, "check_call") as check_call:
+            package_tests.write_test_packages_manifest(
+                {
+                    "JSSHELL_NAME": "jsshell.zip",
+                    "TEST_PKGS_TARZST": ["common", "xpcshell"],
+                },
+                self.topsrcdir,
+                paths,
+            )
+        self.assertFalse(os.path.exists(manifest))
+        check_call.assert_called_once_with([
+            sys.executable,
+            mozpath.join(self.topsrcdir, "build", "gen_test_packages_manifest.py"),
+            "--jsshell",
+            "jsshell.zip",
+            "--dest-file",
+            manifest,
+            "--common",
+            "firefox.common.tests.tar.zst",
+            "--xpcshell",
+            "firefox.xpcshell.tests.tar.zst",
+        ])
+
     def test_package_tests_stage_clears_stage(self):
         self._write(mozpath.join(self.stage, "stale.txt"))
         self._stage(TEST_PKGS_TARZST=["common"])
