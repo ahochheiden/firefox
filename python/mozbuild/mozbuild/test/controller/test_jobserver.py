@@ -13,7 +13,6 @@ from unittest import mock
 import mozunit
 
 from mozbuild.controller import jobserver
-from mozbuild.controller.building import BuildDriver
 
 
 class TestJobserver(unittest.TestCase):
@@ -170,24 +169,6 @@ class TestJobserver(unittest.TestCase):
             self.assertRegex(flags, r"^s -j4 --jobserver-auth=\S+$")
             self.assertNotIn("3,4", flags)
             self.assertEqual(tokens, 3)
-
-
-class TestRunClientMk(unittest.TestCase):
-    def test_run_client_mk_drops_job_flags(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            driver = mock.Mock(
-                topsrcdir="/src",
-                topobjdir=tmp,
-                mozconfig={
-                    "make_extra": [],
-                    "make_flags": ["-j8", "--output-sync=target", "-j", "4"],
-                    "path": None,
-                },
-            )
-            BuildDriver._run_client_mk(driver)
-            with open(os.path.join(tmp, ".mozconfig-client-mk")) as fh:
-                lines = fh.read().splitlines()
-        self.assertEqual(lines[0], "MOZ_MAKE_FLAGS=--output-sync=target")
 
 
 if __name__ == "__main__":

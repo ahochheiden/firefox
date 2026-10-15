@@ -67,7 +67,7 @@ from ..util import (
     resolve_target_to_make,
 )
 from .clobber import Clobberer
-from .jobserver import jobserver
+from .jobserver import jobserver, make_version
 
 RE_BUILD_OUTPUT = re.compile(
     r"""
@@ -1361,6 +1361,23 @@ def write_source_repo(topobjdir, topsrcdir, substs):
         fh.write(f"{changeset or ''}\n{repo or ''}\n")
 
 
+def managed_sccache(make_extra):
+    values = [
+        line.partition("=")[2]
+        for line in make_extra or []
+        if line.startswith("MOZBUILD_MANAGE_SCCACHE_DAEMON=")
+    ]
+    return values[-1] if values else os.environ.get("MOZBUILD_MANAGE_SCCACHE_DAEMON")
+
+
+def sccache_server_env(upload_path):
+    return {
+        "SCCACHE_LOG": "sccache=debug",
+        "SCCACHE_ERROR_LOG": mozpath.join(upload_path, "sccache.log"),
+        "SCCACHE_LOG_MILLIS": "true",
+    }
+
+
 BUILD_STEPS = {
     "artifact": lambda substs: substs.get("MOZ_ARTIFACT_BUILDS"),
     "android-fat-aar-artifact": lambda substs: substs.get(
@@ -1743,17 +1760,16 @@ class BuildDriver(MozbuildObject):
 
             elif status is None:
                 # If the backend doesn't specify a build() method, then just
-                # call client.mk directly.
-                with jobserver(jobs, substs["GMAKE"]) as makeflags:
-                    status = self._run_client_mk(
-                        line_handler=output.on_stdout_line,
-                        stderr_line_handler=output.on_stderr_line,
-                        jobs=jobs,
-                        job_size=job_size,
-                        verbose=verbose,
-                        keep_going=keep_going,
-                        append_env={**(append_env or {}), "MAKEFLAGS": makeflags},
-                    )
+                # run make directly.
+                status = self._run_make_build(
+                    line_handler=output.on_stdout_line,
+                    stderr_line_handler=output.on_stderr_line,
+                    jobs=jobs,
+                    job_size=job_size,
+                    verbose=verbose,
+                    keep_going=keep_going,
+                    append_env=append_env,
+                )
 
             self.log(
                 logging.WARNING,
@@ -2020,15 +2036,12 @@ class BuildDriver(MozbuildObject):
         line_handler = line_handler or on_line
 
         append_env = dict(append_env or {})
-        sccache = None
 
         # Back when client.mk was used, `mk_add_options "export ..."` lines
         # from the mozconfig would spill into the configure environment, so
         # add that for backwards compatibility.
         append_env.update(mozconfig_exports(self.mozconfig["make_extra"]))
-        for line in self.mozconfig["make_extra"] or []:
-            if line.startswith("MOZBUILD_MANAGE_SCCACHE_DAEMON="):
-                sccache = line.partition("=")[2]
+        sccache = managed_sccache(self.mozconfig["make_extra"])
 
         build_site = CommandSiteManager.from_environment(
             self.topsrcdir,
@@ -2065,17 +2078,10 @@ class BuildDriver(MozbuildObject):
         upload_path = os.environ.get("UPLOAD_PATH")
         # In automation, configure's compiler checks would otherwise implicitly
         # start an sccache server without logging, leaving nothing to debug
-        # failures to start it. client.mk starts its own server for the build.
+        # failures to start it. The build starts its own server.
         if sccache and upload_path:
             mkdir(upload_path)
-            run_sccache(
-                "--start-server",
-                extra_env={
-                    "SCCACHE_LOG": "sccache=debug",
-                    "SCCACHE_ERROR_LOG": mozpath.join(upload_path, "sccache.log"),
-                    "SCCACHE_LOG_MILLIS": "true",
-                },
-            )
+            run_sccache("--start-server", extra_env=sccache_server_env(upload_path))
 
         try:
             with subprocess.Popen(
@@ -2235,9 +2241,8 @@ class BuildDriver(MozbuildObject):
             output.on_stdout_line(f"BUILDSTATUS TIER_FINISH {step}")
         return 0
 
-    def _run_client_mk(
+    def _run_make_build(
         self,
-        target=None,
         line_handler=None,
         stderr_line_handler=None,
         jobs=0,
@@ -2280,10 +2285,6 @@ class BuildDriver(MozbuildObject):
             if line.startswith("export ") or "UPLOAD_EXTRA_FILES" in line
         ]
 
-        mozconfig_client_mk = mozpath.join(self.topobjdir, ".mozconfig-client-mk")
-        with FileAvoidWrite(mozconfig_client_mk) as fh:
-            fh.write("\n".join(mozconfig_make_lines))
-
         mozconfig_mk = mozpath.join(self.topobjdir, ".mozconfig.mk")
         with FileAvoidWrite(mozconfig_mk) as fh:
             fh.write("\n".join(mozconfig_filtered_lines))
@@ -2313,22 +2314,76 @@ class BuildDriver(MozbuildObject):
             )
 
         append_env["OBJDIR"] = mozpath.normsep(self.topobjdir)
+        if mozconfig["path"]:
+            append_env["FOUND_MOZCONFIG"] = mozpath.normsep(mozconfig["path"])
 
-        return self._run_make(
-            srcdir=True,
-            filename="client.mk",
-            ensure_exit_code=False,
-            print_directory=False,
-            target=target,
-            line_handler=line_handler,
-            stderr_line_handler=stderr_line_handler,
-            log=False,
-            num_jobs=jobs,
-            job_size=job_size,
-            silent=not verbose,
-            keep_going=keep_going,
-            append_env=append_env,
-        )
+        sccache = managed_sccache(mozconfig["make_extra"])
+        automation = os.environ.get("MOZ_AUTOMATION")
+        make = self.substs["GMAKE"]
+        flags = []
+        if automation and (make_version(make) or (0,)) >= (4, 0):
+            flags.append("--output-sync=line")
+
+        with jobserver(self.resolve_num_jobs(jobs, job_size), make) as makeflags:
+            append_env["MAKEFLAGS"] = makeflags
+
+            def run_sccache(*args, extra_env=None, quiet=False):
+                return self.run_process(
+                    [sccache, *args],
+                    append_env={**append_env, **(extra_env or {})},
+                    line_handler=None if quiet else line_handler,
+                    stderr_line_handler=None if quiet else stderr_line_handler,
+                    ensure_exit_code=False,
+                    ignore_children=True,
+                )
+
+            def run_make(*targets):
+                return self._run_make(
+                    target=[*flags, *targets],
+                    ensure_exit_code=False,
+                    print_directory=False,
+                    line_handler=line_handler,
+                    stderr_line_handler=stderr_line_handler,
+                    log=False,
+                    num_jobs=jobs,
+                    job_size=job_size,
+                    silent=not verbose,
+                    keep_going=keep_going,
+                    append_env=append_env,
+                )
+
+            if sccache:
+                # In automation, manage an sccache daemon. It shares the
+                # jobserver with make.
+                # Terminate any sccache server that might still be around.
+                run_sccache("--stop-server", quiet=True)
+                upload_path = os.environ.get("UPLOAD_PATH")
+                if not upload_path:
+                    self.log(
+                        logging.ERROR,
+                        "build_error",
+                        {},
+                        "UPLOAD_PATH must be set to manage the sccache daemon.",
+                    )
+                    return 1
+                mkdir(upload_path)
+                status = run_sccache(
+                    "--start-server", extra_env=sccache_server_env(upload_path)
+                )
+                if status:
+                    return status
+            # When the build fails, we still need to terminate the sccache
+            # server, because it would otherwise keep running and holding a
+            # jobserver token.
+            try:
+                status = run_make()
+                if not status and automation:
+                    status = run_make("automation/build")
+            finally:
+                if sccache:
+                    # Terminate sccache server. This prints sccache stats.
+                    run_sccache("--stop-server")
+        return status
 
     def _check_clobber(self, mozconfig, env):
         """Run `Clobberer.maybe_do_clobber`, log the result and return a status bool.
