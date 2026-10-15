@@ -6,19 +6,8 @@
 include $(topsrcdir)/toolkit/mozapps/installer/package-name.mk
 
 # Prepare _tests before any of the other staging/packaging steps.
-stage-all: install-test-files test-packages-manifest
-	$(call py_action,package_tests)
-
-PKG_ARG = --$(1) '$(PKG_BASENAME).$(1).tests.$(2)'
-
-test-packages-manifest:
-	@rm -f $(MOZ_TEST_PACKAGES_FILE)
-	$(NSINSTALL) -D $(dir $(MOZ_TEST_PACKAGES_FILE))
-	$(PYTHON3) $(topsrcdir)/build/gen_test_packages_manifest.py \
-      --jsshell $(JSSHELL_NAME) \
-      --dest-file '$(MOZ_TEST_PACKAGES_FILE)' \
-      $(call PKG_ARG,common,zip) \
-      $(foreach pkg,$(TEST_PKGS_TARZST),$(call PKG_ARG,$(pkg),tar.zst))
+stage-all: install-test-files
+	$(call py_action,package_tests,--ab-cd=$(AB_CD))
 
 ifdef UPLOAD_PATH
 test_archive_dir = $(UPLOAD_PATH)
@@ -53,6 +42,5 @@ $(foreach name,$(TEST_PKGS_TARZST),$(eval $(call package_archive,$(name),tar.zst
   package-tests-prepare-dest \
   package-tests-common \
   stage-all \
-  test-packages-manifest \
   check \
   $(NULL)

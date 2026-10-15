@@ -2,6 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+import argparse
 import glob
 import os
 import shutil
@@ -10,6 +11,8 @@ import sys
 
 import buildconfig
 import mozpack.path as mozpath
+
+from mozbuild.packaging import PackagePaths
 
 TEST_EXTENSIONS = ("specialpowers@mozilla.org.xpi",)
 
@@ -159,9 +162,46 @@ def stage(substs, topsrcdir, topobjdir):
         stage_gtest(topsrcdir, topobjdir, dist, stage_dir, strip)
 
 
+def write_test_packages_manifest(substs, topsrcdir, paths):
+    manifest = paths.test_packages_file
+    if os.path.exists(manifest):
+        os.remove(manifest)
+    os.makedirs(mozpath.dirname(manifest), exist_ok=True)
+    subprocess.check_call([
+        sys.executable,
+        mozpath.join(topsrcdir, "build", "gen_test_packages_manifest.py"),
+        "--jsshell",
+        substs["JSSHELL_NAME"],
+        "--dest-file",
+        manifest,
+        *(
+            arg
+            for pkg in substs.get("TEST_PKGS_TARZST", [])
+            for arg in (f"--{pkg}", f"{paths.basename}.{pkg}.tests.tar.zst")
+        ),
+    ])
+
+
+def _parser():
+    parser = argparse.ArgumentParser(description="Stage the test packages.")
+    parser.add_argument("--ab-cd", default="en-US", help="The locale being packaged")
+    return parser
+
+
 def main(argv):
+    args = _parser().parse_args(argv)
+    substs = buildconfig.substs
+    topsrcdir = buildconfig.topsrcdir
+    topobjdir = buildconfig.topobjdir
+    paths = PackagePaths(
+        substs=substs,
+        dist_dir=mozpath.join(topobjdir, "dist"),
+        ab_cd=args.ab_cd,
+        simple_name=os.environ.get("MOZ_SIMPLE_PACKAGE_NAME") or None,
+    )
     try:
-        stage(buildconfig.substs, buildconfig.topsrcdir, buildconfig.topobjdir)
+        stage(substs, topsrcdir, topobjdir)
+        write_test_packages_manifest(substs, topsrcdir, paths)
     except subprocess.CalledProcessError as e:
         return e.returncode
     return 0
