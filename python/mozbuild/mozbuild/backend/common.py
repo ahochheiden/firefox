@@ -331,12 +331,9 @@ class CommonBackend(BuildBackend):
         inputs = (CARGO_CONFIG,)
         # Windows programs link a version resource generated in the object
         # directory.
-        if (
-            kind == "program"
-            and self.environment.substs.get("MOZ_WIDGET_TOOLKIT") == "windows"
-        ):
-            rustc_flags = ("-C", f"link-arg={objdir}/module.res")
-            inputs += (mozpath.join(first.relobjdir, "module.res"),)
+        if resource := first.resource:
+            rustc_flags = ("-C", f"link-arg={objdir}/{resource.res}")
+            inputs += (mozpath.join(first.relobjdir, resource.res),)
         return CargoCommand(
             kind=kind,
             manifest_path=mozpath.normsep(first.cargo_file),
