@@ -1429,11 +1429,12 @@ class TestRecursiveMakeBackend(BackendTester):
             open(backend_path).read(),
         )
 
-    def _cargo_deps(self, var, spec, *inputs):
+    def _cargo_deps(self, var, spec, *inputs, config=".cargo/config.toml"):
         return " ".join((
             f"{var} := {spec}",
             "$(topsrcdir)/python/mozbuild/mozbuild/rust_commands.py",
             "$(topsrcdir)/python/mozbuild/mozbuild/action/run_cargo.py",
+            config,
             *inputs,
         ))
 
@@ -1457,6 +1458,26 @@ class TestRecursiveMakeBackend(BackendTester):
         ]
 
         self.assertEqual(lines, expected)
+
+    def _cargo_config_rules(self, name):
+        env = self._consume(name, RecursiveMakeBackend)
+        with open(mozpath.join(env.topobjdir, "root-deps.mk")) as fh:
+            return [l.rstrip() for l in fh if "config.toml" in l]
+
+    def test_rust_cargo_config_order(self):
+        self.assertEqual(
+            self._cargo_config_rules("rust-library-cargo-config"),
+            [
+                "$(rust_targets): $(DEPTH)/.cargo/config.toml",
+                "recurse_pre-export: $(DEPTH)/.cargo/config.toml",
+            ],
+        )
+
+    def test_rust_cargo_config_order_undeclared(self):
+        self.assertEqual(self._cargo_config_rules("rust-library"), [])
+
+    def test_rust_cargo_config_order_subdir(self):
+        self.assertEqual(self._cargo_config_rules("cargo-config-subdir"), [])
 
     def test_rust_library_with_cargo_profile(self):
         """Test that a Rust library's Cargo profile is written to backend.mk."""
@@ -1792,10 +1813,15 @@ class TestRecursiveMakeBackend(BackendTester):
             "HOST_RUST_PROGRAMS += $(DEPTH)/i686-pc-windows-msvc/release/host.exe",
             "HOST_RUST_CARGO_PROGRAMS += host",
             self._cargo_deps(
-                "CARGO_PROGRAM_DEPS", ".cargo-program-spec.json", "module.res"
+                "CARGO_PROGRAM_DEPS",
+                ".cargo-program-spec.json",
+                "module.res",
+                config="../.cargo/config.toml",
             ),
             self._cargo_deps(
-                "CARGO_HOST_PROGRAM_DEPS", ".cargo-host-program-spec.json"
+                "CARGO_HOST_PROGRAM_DEPS",
+                ".cargo-host-program-spec.json",
+                config="../.cargo/config.toml",
             ),
         ]
 
@@ -1826,14 +1852,14 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(target["outputs"], ["i686-pc-windows-msvc/release/target.exe"])
         code = mozpath.normsep(mozpath.join(env.topobjdir, "code"))
         self.assertEqual(target["rustc_flags"], ["-C", f"link-arg={code}/module.res"])
-        self.assertEqual(target["inputs"], ["code/module.res"])
+        self.assertEqual(target["inputs"], [".cargo/config.toml", "code/module.res"])
 
         host = self._cargo_spec(env, "code/.cargo-host-program-spec.json")["edge"]
         self.assertEqual(host["kind"], "host-program")
         self.assertEqual(host["names"], ["host"])
         self.assertEqual(host["outputs"], ["i686-pc-windows-msvc/release/host.exe"])
         self.assertEqual(host["rustc_flags"], [])
-        self.assertEqual(host["inputs"], [])
+        self.assertEqual(host["inputs"], [".cargo/config.toml"])
 
     def test_host_rust_program_output_category(self):
         """Test that a host Rust program with output_category is written correctly."""

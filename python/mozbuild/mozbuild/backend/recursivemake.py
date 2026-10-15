@@ -80,6 +80,7 @@ from ..frontend.data import (
     XPIDLModule,
 )
 from ..makeutil import Makefile
+from ..rust_commands import CARGO_CONFIG
 from ..util import FileAvoidWrite, ensureParentDir, pairwise
 from .common import CommonBackend
 from .make import MakeBackend
@@ -406,6 +407,7 @@ class RecursiveMakeBackend(MakeBackend):
         self._traversal = RecursiveMakeTraversal()
         self._compile_graph = defaultdict(set)
         self._rust_targets = set()
+        self._root_pp_outputs = set()
         self._gkrust_target = None
         self._pre_compile = set()
         self._objdir_local_includes = defaultdict(set)
@@ -974,6 +976,19 @@ class RecursiveMakeBackend(MakeBackend):
         root_mk.add_statement(
             "rust_targets := %s" % " ".join(sorted(self._rust_targets))
         )
+        # Rust targets, and export targets that run cbindgen need
+        # $topobjdir/.cargo/config.toml to be preprocessed first. Ideally, we'd only
+        # set it as a dependency of the rust targets, but unfortunately, that pushes
+        # Make to execute them much later than we'd like them to be when the file
+        # doesn't exist prior to Make running. So we also set it as a dependency of
+        # pre-export, which ensures it exists before recursing the rust targets and
+        # the export targets that run cbindgen, tricking Make into keeping them early.
+        if CARGO_CONFIG in self._root_pp_outputs:
+            cargo_config = [f"$(DEPTH)/{CARGO_CONFIG}"]
+            root_deps_mk.create_rule(["$(rust_targets)"]).add_dependencies(cargo_config)
+            root_deps_mk.create_rule(["recurse_pre-export"]).add_dependencies(
+                cargo_config
+            )
 
         root_mk.add_statement(
             "non_default_tiers := %s" % " ".join(sorted(non_default_roots.keys()))
@@ -2215,6 +2230,7 @@ class RecursiveMakeBackend(MakeBackend):
             manifest, track = self._built_install_manifest(backend_file, "misc", f)
             manifest.add_preprocess(**entry)
             if not backend_file.relobjdir:
+                self._root_pp_outputs.add(entry["dest"])
                 backend_file.write(
                     dedent(f"""\
                         {entry["dest"]}: {track} ;

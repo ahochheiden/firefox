@@ -140,6 +140,8 @@ CARGO_CONFIG_KEYS = {
     "WINCHECKSEC": _as_str,
 }
 
+CARGO_CONFIG = ".cargo/config.toml"
+
 # Serialized command filename for each Rust edge kind.
 CARGO_SPEC_FILES = {
     "library": ".cargo-library-spec.json",
