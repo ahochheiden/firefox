@@ -2379,6 +2379,30 @@ class BuildDriver(MozbuildObject):
             # jobserver token.
             try:
                 status = run_make()
+                if not status and self.substs.get("SCCACHE_VERBOSE_STATS"):
+                    ccache = self.substs["CCACHE"]
+                    if upload_path := os.environ.get("UPLOAD_PATH"):
+                        stats = mozpath.join(upload_path, "sccache-stats.json")
+                        try:
+                            with open(stats, "w") as fh:
+                                subprocess.run(
+                                    [ccache, "--show-adv-stats", "--stats-format=json"],
+                                    stdout=fh,
+                                    env={**os.environ, **append_env},
+                                    check=False,
+                                )
+                        except OSError:
+                            pass
+                    line_handler("===SCCACHE STATS===")
+                    self.run_process(
+                        [ccache, "--show-adv-stats"],
+                        append_env=append_env,
+                        line_handler=line_handler,
+                        stderr_line_handler=stderr_line_handler,
+                        ensure_exit_code=False,
+                        ignore_children=True,
+                    )
+                    line_handler("===================")
                 if not status and automation:
                     status = run_make("automation/build")
             finally:

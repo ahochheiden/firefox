@@ -23,36 +23,52 @@ class TestMakeBuild(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def _driver(self, make_extra, make_status):
+    def _driver(self, make_extra, make_status, substs):
         statuses = iter(make_status)
         driver = mock.Mock(
             topsrcdir="/src",
             topobjdir=self._tmp.name,
-            substs={"GMAKE": "make"},
+            substs={"GMAKE": "make", **substs},
             mozconfig={"make_extra": make_extra, "make_flags": None, "path": None},
         )
         driver.resolve_config_guess.return_value = "x86_64-pc-linux-gnu"
         driver.resolve_num_jobs.return_value = 4
         driver.run_process.side_effect = lambda args, **kwargs: (
-            self.calls.append(("sccache", *args[1:], kwargs["append_env"])) or 0
+            self.calls.append((*args, kwargs["append_env"])) or 0
         )
         driver._run_make.side_effect = lambda target, **kwargs: (
             self.calls.append(("make", *target, kwargs["append_env"])) or next(statuses)
         )
         return driver
 
-    def _run(self, make_extra=(), make_status=(0, 0), environ=None, makeflags="-j4"):
-        driver = self.driver = self._driver(list(make_extra), make_status)
+    def _run(
+        self,
+        make_extra=(),
+        make_status=(0, 0),
+        environ=None,
+        makeflags="-j4",
+        substs=None,
+    ):
+        driver = self.driver = self._driver(list(make_extra), make_status, substs or {})
 
         @contextlib.contextmanager
         def jobserver(jobs, make):
             yield makeflags
 
+        def run(args, stdout, **kwargs):
+            stdout.write("{}")
+            self.calls.append((*args, kwargs["env"]))
+
         with mock.patch.dict(os.environ, environ or {}, clear=True), mock.patch.object(
             building, "jobserver", jobserver
-        ), mock.patch.object(building, "make_version", return_value=(4, 4)):
-            status = BuildDriver._run_make_build(driver, append_env={"FOO": "1"})
-        return status, [call[:-1] for call in self.calls], self.calls
+        ), mock.patch.object(
+            building, "make_version", return_value=(4, 4)
+        ), mock.patch.object(building.subprocess, "run", side_effect=run):
+            status = BuildDriver._run_make_build(
+                driver, line_handler=self.calls.append, append_env={"FOO": "1"}
+            )
+        calls = [call if isinstance(call, str) else call[:-1] for call in self.calls]
+        return status, calls, self.calls
 
     def test_make_build(self):
         status, calls, _ = self._run()
@@ -84,11 +100,11 @@ class TestMakeBuild(unittest.TestCase):
         self.assertEqual(
             calls,
             [
-                ("sccache", "--stop-server"),
-                ("sccache", "--start-server"),
+                ("/sccache", "--stop-server"),
+                ("/sccache", "--start-server"),
                 ("make", "--output-sync=line"),
                 ("make", "--output-sync=line", "automation/build"),
-                ("sccache", "--stop-server"),
+                ("/sccache", "--stop-server"),
             ],
         )
         start_env = full[1][-1]
@@ -114,19 +130,72 @@ class TestMakeBuild(unittest.TestCase):
         self.assertEqual(
             calls,
             [
-                ("sccache", "--stop-server"),
-                ("sccache", "--start-server"),
+                ("/sccache", "--stop-server"),
+                ("/sccache", "--start-server"),
                 ("make", "--output-sync=line"),
-                ("sccache", "--stop-server"),
+                ("/sccache", "--stop-server"),
             ],
         )
+
+    def test_make_build_sccache_stats(self):
+        status, calls, _ = self._run(
+            make_extra=["MOZBUILD_MANAGE_SCCACHE_DAEMON=/sccache"],
+            environ={"MOZ_AUTOMATION": "1", "UPLOAD_PATH": self._tmp.name},
+            substs={"SCCACHE_VERBOSE_STATS": True, "CCACHE": "/sccache"},
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            calls,
+            [
+                ("/sccache", "--stop-server"),
+                ("/sccache", "--start-server"),
+                ("make", "--output-sync=line"),
+                ("/sccache", "--show-adv-stats", "--stats-format=json"),
+                "===SCCACHE STATS===",
+                ("/sccache", "--show-adv-stats"),
+                "===================",
+                ("make", "--output-sync=line", "automation/build"),
+                ("/sccache", "--stop-server"),
+            ],
+        )
+        with open(os.path.join(self._tmp.name, "sccache-stats.json")) as fh:
+            self.assertEqual(fh.read(), "{}")
+
+    def test_make_build_sccache_stats_without_upload_path(self):
+        cwd = os.getcwd()
+        os.chdir(self._tmp.name)
+        try:
+            status, calls, _ = self._run(
+                substs={"SCCACHE_VERBOSE_STATS": True, "CCACHE": "/sccache"},
+            )
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            calls,
+            [
+                ("make",),
+                "===SCCACHE STATS===",
+                ("/sccache", "--show-adv-stats"),
+                "===================",
+            ],
+        )
+        self.assertNotIn("sccache-stats.json", os.listdir(self._tmp.name))
+
+    def test_make_build_sccache_stats_failure(self):
+        status, calls, _ = self._run(
+            make_status=(2,),
+            substs={"SCCACHE_VERBOSE_STATS": True, "CCACHE": "/sccache"},
+        )
+        self.assertEqual(status, 2)
+        self.assertEqual(calls, [("make",)])
 
     def test_make_build_sccache_without_upload_path(self):
         status, calls, _ = self._run(
             make_extra=["MOZBUILD_MANAGE_SCCACHE_DAEMON=/sccache"]
         )
         self.assertEqual(status, 1)
-        self.assertEqual(calls, [("sccache", "--stop-server")])
+        self.assertEqual(calls, [("/sccache", "--stop-server")])
 
     def test_make_build_sccache_start_failure(self):
         driver = self._driver
@@ -146,7 +215,7 @@ class TestMakeBuild(unittest.TestCase):
             )
         self.assertEqual(status, 1)
         self.assertEqual(
-            calls, [("sccache", "--stop-server"), ("sccache", "--start-server")]
+            calls, [("/sccache", "--stop-server"), ("/sccache", "--start-server")]
         )
 
 
