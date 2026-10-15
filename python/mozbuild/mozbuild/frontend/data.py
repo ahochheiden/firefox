@@ -16,16 +16,18 @@ structures.
 """
 
 import os
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 
 import mozpack.path as mozpath
 from mozpack.chrome.manifest import ManifestEntry
 
-from mozbuild.frontend.context import ObjDirPath, SourcePath
+from mozbuild.frontend.context import ObjDirPath, Path, SourcePath
 
 from ..testing import all_test_flavors
 from ..util import get_rust_build_kind, group_unified_files
 from .context import FinalTargetValue
+
+Resource = namedtuple("Resource", ["binary", "rc", "rc_include", "res"])
 
 
 class TreeMetadata:
@@ -409,6 +411,21 @@ class Linkable(ContextDerived):
             return ObjDirPath(self._context, "!" + self.name)
 
     @property
+    def resource(self):
+        return None
+
+    def _resource(self, binary, name=None):
+        if self.config.substs.get("MOZ_WIDGET_TOOLKIT") != "windows":
+            return None
+        rc, rc_include = (
+            Path(self._context, value) if (value := self._context.get(var)) else None
+            for var in ("RCFILE", "RCINCLUDE")
+        )
+        return Resource(
+            binary=binary, rc=rc, rc_include=rc_include, res=f"{name or binary}.res"
+        )
+
+    @property
     def dump_syms(self):
         """Whether the crash reporter symbols are dumped for this binary.
 
@@ -541,6 +558,10 @@ class Program(BaseProgram):
     def pdb_link_flags(self):
         return self._pdb_link_flags(mozpath.dirname(self.output_path.full_path))
 
+    @property
+    def resource(self):
+        return self._resource(self.program)
+
 
 class HostProgram(HostMixin, BaseProgram):
     """Context derived container object for HOST_PROGRAM"""
@@ -565,9 +586,22 @@ class SimpleProgram(BaseProgram):
     SUFFIX_VAR = "BIN_SUFFIX"
     KIND = "target"
 
+    def __init__(self, context, program, is_unit_test=False):
+        super().__init__(context, program, is_unit_test)
+        manifest = mozpath.join(self.srcdir, f"{self.program}.manifest")
+        self.has_manifest = os.path.exists(manifest)
+        if self.has_manifest:
+            self.context_all_paths.add(manifest)
+
     @property
     def pdb_link_flags(self):
         return self._pdb_link_flags(self.objdir)
+
+    @property
+    def resource(self):
+        if not self.has_manifest:
+            return None
+        return self._resource(self.program)
 
     def source_files(self):
         for srcs in self.sources.values():
@@ -649,6 +683,10 @@ class RustProgram(BaseRustProgram):
     TARGET_SUBST_VAR = "RUST_TARGET"
     FEATURES_VAR = "RUST_PROGRAM_FEATURES"
     OUTPUT_CATEGORY_VAR = "RUST_PROGRAM_OUTPUT_CATEGORY"
+
+    @property
+    def resource(self):
+        return self._resource("", "module")
 
 
 class HostRustProgram(BaseRustProgram):
@@ -976,6 +1014,10 @@ class SharedLibrary(Library):
             return ObjDirPath(self._context, "!" + self.import_name)
         assert self.import_name == self.name
         return self.output_path
+
+    @property
+    def resource(self):
+        return self._resource(self.lib_name)
 
     @property
     def dso_link_flags(self):
