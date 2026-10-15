@@ -33,6 +33,7 @@ from mozbuild.frontend.data import (
     MozSrcFiles,
     PerSourceFlag,
     Program,
+    Resource,
     RustLibrary,
     RustProgram,
     SharedLibrary,
@@ -2229,6 +2230,54 @@ class TestEmitterBasic(unittest.TestCase):
         self.assertIsInstance(host_ldflags, ComputedFlags)
         self.assertIsInstance(prog, RustProgram)
         self.assertEqual(prog.name, "some")
+
+    def _resources(self, name, **substs):
+        objs = self.read_topsrcdir(self.reader(name, extra_substs=substs))
+        return {
+            o.name: o.resource
+            for o in objs
+            if isinstance(o, (Program, SimpleProgram, SharedLibrary, RustProgram))
+        }
+
+    def test_resources(self):
+        self.assertEqual(
+            self._resources("resources", MOZ_WIDGET_TOOLKIT="windows"),
+            {
+                "prog.prog": Resource("prog.prog", None, "prog.rc", "prog.prog.res"),
+                "with_manifest.prog": Resource(
+                    "with_manifest.prog", None, "prog.rc", "with_manifest.prog.res"
+                ),
+                "no_manifest.prog": None,
+                "liblib.so": Resource("liblib.so", "lib.rc", None, "liblib.so.res"),
+                "inc.prog": Resource("inc.prog", None, "inc.rc", "inc.prog.res"),
+            },
+        )
+
+    def test_resources_included_path(self):
+        resource = self._resources("resources", MOZ_WIDGET_TOOLKIT="windows")[
+            "inc.prog"
+        ]
+        self.assertEqual(
+            resource.rc_include.full_path,
+            mozpath.join(data_path, "resources", "included", "inc.rc"),
+        )
+
+    def test_resources_other_toolkit(self):
+        self.assertEqual(
+            set(self._resources("resources", MOZ_WIDGET_TOOLKIT="gtk").values()),
+            {None},
+        )
+
+    def test_rust_program_resource(self):
+        self.assertEqual(
+            self._resources(
+                "rust-programs",
+                RUST_TARGET="i686-pc-windows-msvc",
+                BIN_SUFFIX=".exe",
+                MOZ_WIDGET_TOOLKIT="windows",
+            ),
+            {"some": Resource("", None, None, "module.res")},
+        )
 
     def test_host_rust_programs(self):
         """Test HOST_RUST_PROGRAMS emission."""
