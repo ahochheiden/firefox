@@ -443,9 +443,10 @@ class TestMozbuildObject(unittest.TestCase):
 
 
 class FakeMozbuildObject(MozbuildObject):
-    def __init__(self, make_flags=None, make_extra=None):
+    def __init__(self, make_flags=None, make_extra=None, substs=None):
         super().__init__(topsrcdir, None, log_manager)
         self._mozconfig = {"make_flags": make_flags, "make_extra": make_extra}
+        self._substs = substs or {}
 
     @property
     def mozconfig(self):
@@ -453,7 +454,7 @@ class FakeMozbuildObject(MozbuildObject):
 
     @property
     def substs(self):
-        return {}
+        return self._substs
 
 
 class TestRunMake(unittest.TestCase):
@@ -579,6 +580,27 @@ class TestResolveNumJobs(unittest.TestCase):
         base = FakeMozbuildObject()
         with mock.patch("mozbuild.base.psutil", None):
             self.assertEqual(base.resolve_num_jobs(), cpu_count())
+
+
+class TestRunMakeEnvironment(unittest.TestCase):
+    def test_run_make_build_environment(self):
+        base = FakeMozbuildObject(
+            make_extra=["export FOO=mozconfig", "MOZ_PARALLEL_BUILD=4"],
+            substs={"GMAKE": "make", "SCCACHE_CLIENT_SIDE": "1"},
+        )
+        with mock.patch.object(base, "_ensure_objdir_exists"), mock.patch.object(
+            base, "_run_command_in_objdir"
+        ) as run:
+            base._run_make(append_env={"BAR": "1", "FOO": "append"})
+        self.assertEqual(
+            run.call_args.kwargs["append_env"],
+            {
+                "BAR": "1",
+                "FOO": "mozconfig",
+                "SCCACHE_CLIENT_SIDE": "1",
+                "MACH": "1",
+            },
+        )
 
 
 class TestPathArgument(unittest.TestCase):
