@@ -5,6 +5,7 @@
 import functools
 import os
 import pickle
+import re
 import unittest
 
 import mozpack.path as mozpath
@@ -353,8 +354,6 @@ class TestRecursiveMakeBackend(BackendTester):
         lines = [l.strip() for l in open(backend_path).readlines()[2:]]
 
         expected = {
-            "RCFILE": ["RCFILE := $(srcdir)/foo.rc"],
-            "RCINCLUDE": ["RCINCLUDE := $(srcdir)/bar.rc"],
             "WIN32_EXE_LDFLAGS": ["WIN32_EXE_LDFLAGS += -subsystem:console"],
         }
 
@@ -1810,6 +1809,14 @@ class TestRecursiveMakeBackend(BackendTester):
             "CARGO_TARGET_DIR := %s" % env.topobjdir,
             "RUST_PROGRAMS += $(DEPTH)/i686-pc-windows-msvc/release/target.exe",
             "RUST_CARGO_PROGRAMS += target",
+            "module.rc: $(topsrcdir)/config/create_rc.py",
+            "$(call BUILDSTATUS,START_Rc $@)",
+            "$(PYTHON3) $(topsrcdir)/config/create_rc.py '' --include '' "
+            "--dep-file '$(MDDEPDIR)/$@.d'",
+            "$(call BUILDSTATUS,END_Rc $@)",
+            "-include $(MDDEPDIR)/module.rc.d",
+            "module.res: module.rc $(topsrcdir)/config/create_res.py",
+            *self.RES_RECIPE,
             "HOST_RUST_PROGRAMS += $(DEPTH)/i686-pc-windows-msvc/release/host.exe",
             "HOST_RUST_CARGO_PROGRAMS += host",
             self._cargo_deps(
@@ -3035,6 +3042,58 @@ class TestRecursiveMakeBackend(BackendTester):
             backend_mk("dist-subdir"),
         )
         self.assertNotIn("IMPORT_LIB_DEST", backend_mk("not-installed"))
+
+    RES_RECIPE = [
+        "$(REPORT_BUILD)",
+        "$(call BUILDSTATUS,START_Res $@)",
+        "$(PYTHON3) $(topsrcdir)/config/create_res.py $(DEFINES) $(INCLUDES) -o $@ $<",
+        "$(call BUILDSTATUS,END_Res $@)",
+    ]
+
+    def test_windows_resources(self):
+        env = self._consume("windows-resources", RecursiveMakeBackend)
+
+        def resource_rules(subdir):
+            with open(mozpath.join(env.topobjdir, subdir, "backend.mk")) as fh:
+                return [
+                    l.strip()
+                    for l in fh
+                    if re.search(r"\.r(c|es)\b|create_r|_R(c|es) |REPORT_BUILD", l)
+                ]
+
+        self.assertEqual(
+            resource_rules("program"),
+            [
+                "$(DEPTH)/dist/bin/prog.exe: prog.exe.res",
+                "prog.exe.rc: $(srcdir)/prog.rc $(topsrcdir)/config/create_rc.py",
+                "$(call BUILDSTATUS,START_Rc $@)",
+                "$(PYTHON3) $(topsrcdir)/config/create_rc.py 'prog.exe' --include "
+                "'$(srcdir)/prog.rc' --dep-file '$(MDDEPDIR)/$@.d'",
+                "$(call BUILDSTATUS,END_Rc $@)",
+                "-include $(MDDEPDIR)/prog.exe.rc.d",
+                "prog.exe.res: prog.exe.rc $(topsrcdir)/config/create_res.py",
+                *self.RES_RECIPE,
+                "with_manifest.exe: with_manifest.exe.res",
+                "with_manifest.exe.rc: $(srcdir)/prog.rc "
+                "$(topsrcdir)/config/create_rc.py",
+                "$(call BUILDSTATUS,START_Rc $@)",
+                "$(PYTHON3) $(topsrcdir)/config/create_rc.py 'with_manifest.exe' "
+                "--include '$(srcdir)/prog.rc' --dep-file '$(MDDEPDIR)/$@.d'",
+                "$(call BUILDSTATUS,END_Rc $@)",
+                "-include $(MDDEPDIR)/with_manifest.exe.rc.d",
+                "with_manifest.exe.res: with_manifest.exe.rc "
+                "$(topsrcdir)/config/create_res.py",
+                *self.RES_RECIPE,
+            ],
+        )
+        self.assertEqual(
+            resource_rules("library"),
+            [
+                "$(DEPTH)/dist/bin/lib.dll: lib.dll.res",
+                "lib.dll.res: $(srcdir)/lib.rc $(topsrcdir)/config/create_res.py",
+                *self.RES_RECIPE,
+            ],
+        )
 
     def test_compiler_plugin(self):
         env = self._consume("clang-plugin", RecursiveMakeBackend)

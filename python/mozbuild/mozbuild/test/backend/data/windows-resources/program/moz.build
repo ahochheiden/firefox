@@ -1,0 +1,20 @@
+# Any copyright is dedicated to the Public Domain.
+# http://creativecommons.org/publicdomain/zero/1.0/
+
+
+@template
+def Program(name):
+    PROGRAM = name
+
+
+@template
+def SimplePrograms(names, ext=".cpp"):
+    SIMPLE_PROGRAMS += names
+    SOURCES += [f"{name}{ext}" for name in names]
+
+
+Program("prog")
+
+SimplePrograms(["no_manifest", "with_manifest"])
+
+RCINCLUDE = "prog.rc"

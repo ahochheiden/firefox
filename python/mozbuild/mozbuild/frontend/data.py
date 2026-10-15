@@ -560,6 +560,7 @@ class Program(BaseProgram):
 
     @property
     def resource(self):
+        # We always build .res files for programs and shared libraries
         return self._resource(self.program)
 
 
@@ -599,6 +600,8 @@ class SimpleProgram(BaseProgram):
 
     @property
     def resource(self):
+        # We build .res files for simple programs only if a corresponding
+        # manifest exists. We'll generate a .rc file that includes the manifest.
         if not self.has_manifest:
             return None
         return self._resource(self.program)
@@ -1017,6 +1020,7 @@ class SharedLibrary(Library):
 
     @property
     def resource(self):
+        # We always build .res files for programs and shared libraries
         return self._resource(self.lib_name)
 
     @property
