@@ -50,6 +50,7 @@ from mozbuild.frontend.l10n_manifest import (
 from mozbuild.frontend.reader import SandboxValidationError
 from mozbuild.licenses import LicenseCollection, LicenseError
 from mozbuild.rust_commands import (
+    CARGO_CONFIG,
     CARGO_SPEC_FILES,
     RUST_EXCLUDED_FLAG_CATEGORIES,
     CargoCommand,
@@ -313,6 +314,7 @@ class CommonBackend(BuildBackend):
             outputs=(
                 mozpath.relpath(lib.import_path.full_path, self.environment.topobjdir),
             ),
+            inputs=(CARGO_CONFIG,),
             features=lib.features or (),
             cargo_profile_suffix=profile_suffix,
             cargo_crate_type=lib.cargo_crate_type,
@@ -326,7 +328,7 @@ class CommonBackend(BuildBackend):
         first = programs[0]
         objdir = mozpath.normsep(first.objdir)
         rustc_flags = ()
-        inputs = ()
+        inputs = (CARGO_CONFIG,)
         # Windows programs link a version resource generated in the object
         # directory.
         if (
@@ -334,7 +336,7 @@ class CommonBackend(BuildBackend):
             and self.environment.substs.get("MOZ_WIDGET_TOOLKIT") == "windows"
         ):
             rustc_flags = ("-C", f"link-arg={objdir}/module.res")
-            inputs = (mozpath.join(first.relobjdir, "module.res"),)
+            inputs += (mozpath.join(first.relobjdir, "module.res"),)
         return CargoCommand(
             kind=kind,
             manifest_path=mozpath.normsep(first.cargo_file),
