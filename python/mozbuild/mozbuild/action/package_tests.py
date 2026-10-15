@@ -1,0 +1,171 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+import glob
+import os
+import shutil
+import subprocess
+import sys
+
+import buildconfig
+import mozpack.path as mozpath
+
+TEST_EXTENSIONS = ("specialpowers@mozilla.org.xpi",)
+
+# test files to be packaged.
+JSTESTS_FILES = (
+    "jsreftest.html",
+    "shell.js",
+    "browser.js",
+    "js-test-driver-end.js",
+    "user.js",
+    "non262",
+    "shell",
+    "test",
+    "test262",
+)
+
+
+def _copy(src, dest):
+    if os.path.isdir(src):
+        shutil.copytree(src, dest, copy_function=shutil.copy, dirs_exist_ok=True)
+    else:
+        shutil.copy(src, dest)
+
+
+def _copy_contents(src, dest):
+    os.makedirs(dest, exist_ok=True)
+    for name in sorted(os.listdir(src)):
+        if not name.startswith("."):
+            _copy(mozpath.join(src, name), mozpath.join(dest, name))
+
+
+def _strip_command(substs):
+    if (objcopy := substs.get("OBJCOPY")) and substs.get("PKG_STRIP"):
+        return [objcopy, *substs.get("STRIP_FLAGS", ["--strip-unneeded"])]
+    return None
+
+
+def _install_binary(strip, src, dest):
+    if strip:
+        subprocess.check_call([*strip, src, dest])
+    else:
+        _copy(src, dest)
+
+
+def stage_jstests(topsrcdir, stage):
+    src = mozpath.join(topsrcdir, "js", "src", "tests")
+    dest = f"{stage}/jsreftest/tests/js/src/tests"
+    os.makedirs(dest, exist_ok=True)
+    for name in JSTESTS_FILES:
+        _copy(mozpath.join(src, name), mozpath.join(dest, name))
+    subprocess.check_call([
+        sys.executable,
+        mozpath.join(src, "jstests.py"),
+        "--make-manifests",
+        dest,
+    ])
+
+
+def stage_cppunittests(substs, dist, stage, strip):
+    dest = f"{stage}/cppunittest"
+    os.makedirs(dest, exist_ok=True)
+    copy_pdbs = substs.get("MOZ_COPY_PDBS")
+    bins = sorted(
+        mozpath.normsep(b)
+        for b in glob.glob(mozpath.join(dist, "cppunittests", "*"))
+        if not (copy_pdbs and b.endswith(".pdb"))
+    )
+    for b in bins:
+        _install_binary(strip, b, mozpath.join(dest, mozpath.basename(b)))
+    if copy_pdbs:
+        for b in bins:
+            pdb = f"{mozpath.splitext(b)[0]}.pdb"
+            _copy(pdb, mozpath.join(dest, mozpath.basename(pdb)))
+    jsapi_tests = f"jsapi-tests{substs.get('BIN_SUFFIX', '')}"
+    _install_binary(
+        strip, mozpath.join(dist, "bin", jsapi_tests), mozpath.join(dest, jsapi_tests)
+    )
+    if copy_pdbs:
+        _copy(mozpath.join(dist, "bin", "jsapi-tests.pdb"), dest)
+
+
+def stage_gtest(topsrcdir, topobjdir, dist, stage, strip):
+    gtest_bin = f"{stage}/gtest/gtest_bin/gtest"
+    os.makedirs(gtest_bin, exist_ok=True)
+    if strip:
+        # The libxul file basename will vary per platform. Fortunately
+        # dependentlibs.list always lists the library name as its final line, so we
+        # can get the value from there.
+        with open(
+            mozpath.join(dist, "bin", "dependentlibs.list"), encoding="utf-8"
+        ) as fh:
+            libxul = fh.read().splitlines()[-1]
+        subprocess.check_call([
+            *strip,
+            mozpath.join(dist, "bin", "gtest", libxul),
+            mozpath.join(gtest_bin, libxul),
+        ])
+    else:
+        _copy(mozpath.join(dist, "bin", "gtest"), gtest_bin)
+    buildid_pattern = mozpath.join(dist, "bin", "gtest", "*buildid.*")
+    if not (buildids := sorted(glob.glob(buildid_pattern))):
+        raise FileNotFoundError(f"No gtest buildid file matches {buildid_pattern}")
+    for buildid in buildids:
+        _copy(buildid, mozpath.join(gtest_bin, mozpath.basename(buildid)))
+    _copy(mozpath.join(topobjdir, "_tests", "gtest"), f"{stage}/gtest")
+    for name in (
+        "gtest_filter_sets.py",
+        "gtest_filter_sets.yml",
+        "rungtests.py",
+        "remotegtests.py",
+        "suites.py",
+        "mach_test_package_commands.py",
+    ):
+        shutil.copy(mozpath.join(topsrcdir, "testing", "gtest", name), f"{stage}/gtest")
+    shutil.copy(mozpath.join(dist, "bin", "dependentlibs.list.gtest"), f"{stage}/gtest")
+    shutil.copy(mozpath.join(topobjdir, "mozinfo.json"), f"{stage}/gtest")
+
+
+def stage(substs, topsrcdir, topobjdir):
+    dist = mozpath.join(topobjdir, "dist")
+    stage_dir = mozpath.join(dist, "test-stage")
+    archives = substs.get("TEST_PKGS_TARZST", [])
+    strip = _strip_command(substs)
+
+    if os.path.exists(stage_dir):
+        shutil.rmtree(stage_dir)
+    for d in ("bin/components", "certs", "config", "modules", "tools/mach"):
+        os.makedirs(f"{stage_dir}/{d}")
+
+    _copy_contents(mozpath.join(topsrcdir, "testing", "config"), f"{stage_dir}/config")
+    _copy_contents(mozpath.join(topsrcdir, "python", "mach"), f"{stage_dir}/tools/mach")
+    shutil.copy(
+        mozpath.join(topsrcdir, "testing", "tools", "mach_test_package_initialize.py"),
+        f"{stage_dir}/tools/mach_initialize.py",
+    )
+    shutil.copy(mozpath.join(topsrcdir, "mach"), stage_dir)
+    os.makedirs(f"{stage_dir}/extensions", exist_ok=True)
+    for ext in TEST_EXTENSIONS:
+        _copy(mozpath.join(dist, "xpi-stage", ext), f"{stage_dir}/extensions/{ext}")
+    # jittest is packaged directly from topsrcdir. Only jsreftest
+    # consumes the files produced by stage_jstests.
+    if "jsreftest" in archives:
+        stage_jstests(topsrcdir, stage_dir)
+    if substs.get("COMPILE_ENVIRONMENT") and "cppunittest" in archives:
+        stage_cppunittests(substs, dist, stage_dir, strip)
+    if "gtest" in archives:
+        stage_gtest(topsrcdir, topobjdir, dist, stage_dir, strip)
+
+
+def main(argv):
+    try:
+        stage(buildconfig.substs, buildconfig.topsrcdir, buildconfig.topobjdir)
+    except subprocess.CalledProcessError as e:
+        return e.returncode
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

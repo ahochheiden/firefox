@@ -6,10 +6,6 @@ if CONFIG["COMPILE_ENVIRONMENT"]:
     DIRS += [
         "/js/src",
     ]
-else:
-    TEST_DIRS += [
-        "/js/src/tests",
-    ]
 
 DIRS += [
     "/config/external/fdlibm",

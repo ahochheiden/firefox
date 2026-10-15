@@ -4076,14 +4076,12 @@ option(
     test_package_archive_choices,
     "MOZ_TEST_PACKAGE_ARCHIVES_SKIP",
     "MOZ_TEST_PACKAGE_ARCHIVES_COMMON_ONLY",
-    compile_environment,
     gtest_in_build,
 )
 def test_package_configuration(
     available_archives,
     skipped_archives,
     common_only,
-    compile_environment,
     gtest_in_build,
 ):
     archives = set(available_archives) - set(skipped_archives)
@@ -4091,40 +4089,13 @@ def test_package_configuration(
         archives = set()
         gtest_in_build = False
 
-    stage_targets = [
-        "stage-config",
-        "stage-mach",
-        "stage-extensions",
-    ]
-
-    # jittest is packaged directly from topsrcdir. Only jsreftest
-    # consumes the files produced by stage-jstests.
-    if "jsreftest" in archives:
-        stage_targets.append("stage-jstests")
-
-    if compile_environment and "cppunittest" in archives:
-        stage_targets.append("stage-cppunittests")
-
     if gtest_in_build:
         archives.add("gtest")
-        stage_targets.append("stage-gtest")
 
-    stage_targets.append("test-packages-manifest")
-
-    return namespace(
-        archives=["common"] + sorted(archives),
-        stage_targets=stage_targets,
-    )
+    return ["common"] + sorted(archives)
 
 
-set_config(
-    "TEST_PKGS_TARZST",
-    test_package_configuration.archives,
-)
-set_config(
-    "TEST_PKG_STAGE_TARGETS",
-    test_package_configuration.stage_targets,
-)
+set_config("TEST_PKGS_TARZST", test_package_configuration)
 
 
 # OSX Packaging
