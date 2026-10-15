@@ -71,6 +71,20 @@ class TestSelectBuildSteps(unittest.TestCase):
         ):
             select_build_steps(["android-fat-aar-artifact"], ARTIFACT)
 
+    def test_select_build_steps_android(self):
+        self.assertEqual(
+            select_build_steps(None, {"MOZ_BUILD_APP": "mobile/android"}),
+            (["android-stage-package", "android-archive-geckoview"], None),
+        )
+
+    def test_select_build_steps_android_disabled(self):
+        with self.assertRaisesRegex(
+            ValueError, "Not enabled in this build: android-archive-geckoview"
+        ):
+            select_build_steps(
+                ["android-archive-geckoview"], {"MOZ_BUILD_APP": "browser"}
+            )
+
 
 class TestBuildStepCommand(unittest.TestCase):
     def _command(self, substs, verbose=False, step="artifact", environ=None):
@@ -142,6 +156,41 @@ class TestBuildStepCommand(unittest.TestCase):
             ],
         )
 
+    def test_build_step_command_android_stage_package(self):
+        self.assertEqual(
+            self._command(
+                {"MOZ_UI_LOCALE": "en-US"}, verbose=True, step="android-stage-package"
+            ),
+            [
+                "python3",
+                "-m",
+                "mozbuild.action.package_configured",
+                "--mode=stage",
+                "--ab-cd=en-US",
+            ],
+        )
+
+    def test_build_step_command_android_archive_geckoview(self):
+        self.assertEqual(
+            self._command({}, verbose=True, step="android-archive-geckoview"),
+            ["python3", "/src/mach", "--log-no-times", "android", "archive-geckoview"],
+        )
+
+    def test_build_step_command_android_archive_geckoview_automation(self):
+        self.assertEqual(
+            self._command(
+                {}, step="android-archive-geckoview", environ={"MOZ_AUTOMATION": "1"}
+            ),
+            [
+                "python3",
+                "/src/mach",
+                "--log-no-times",
+                "android",
+                "archive-geckoview",
+                "--no-configuration-cache",
+            ],
+        )
+
     def test_build_step_command_artifact(self):
         self.assertEqual(
             self._command({"ENABLE_TESTS": True}),
@@ -197,6 +246,41 @@ class TestBuildStepCommand(unittest.TestCase):
 
 
 class TestRunBuildSteps(unittest.TestCase):
+    def test_run_build_steps_env(self):
+        driver = mock.Mock(topsrcdir="/src", topobjdir="/obj")
+        driver.run_process.return_value = 0
+        output = mock.Mock()
+
+        with mock.patch.dict("os.environ", {}, clear=True):
+            status = BuildDriver._run_build_steps(
+                driver,
+                ["android-archive-geckoview"],
+                {"PYTHON3": "python3"},
+                output,
+                False,
+                {"FOO": "1"},
+            )
+
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            driver.run_process.call_args,
+            mock.call(
+                [
+                    "python3",
+                    "/src/mach",
+                    "--log-no-times",
+                    "android",
+                    "archive-geckoview",
+                ],
+                cwd="/obj",
+                append_env={"FOO": "1", "GRADLE_INVOKED_WITHIN_MACH_BUILD": "1"},
+                line_handler=output.on_stdout_line,
+                stderr_line_handler=output.on_stderr_line,
+                ensure_exit_code=False,
+                ignore_children=True,
+            ),
+        )
+
     def test_run_build_steps_append_env(self):
         driver = mock.Mock(topsrcdir="/src", topobjdir="/obj")
         driver.run_process.return_value = 0
