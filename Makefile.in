@@ -74,14 +74,6 @@ default all::
 
 include $(topsrcdir)/config/rules.mk
 
-ifdef SCCACHE_VERBOSE_STATS
-default::
-	-$(CCACHE) --show-adv-stats --stats-format=json > '$(UPLOAD_PATH)/sccache-stats.json'
-	@echo "===SCCACHE STATS==="
-	-$(CCACHE) --show-adv-stats
-	@echo "==================="
-endif
-
 ifndef MOZ_AUTOMATION
 ifneq (,$(MOZ_CRASHREPORTER)$(MOZ_ENABLE_FULL_SYMBOLS))
 buildsymbols: recurse_syms
