@@ -4,6 +4,7 @@
 
 import os
 import re
+import shutil
 import sys
 from argparse import Namespace
 
@@ -242,9 +243,12 @@ def run_jstestbrowser(command_context, **kwargs):
         raise Exception(
             "jstestbrowser requires --enable-js-shell be specified in mozconfig."
         )
-    command_context._mach_context.commands.dispatch(
-        "build", command_context._mach_context, what=["stage-jstests"]
-    )
+    from mozbuild.action.package_tests import stage_jstests
+
+    stage = os.path.join(command_context.topobjdir, "dist", "test-stage")
+    if os.path.exists(jsreftest := os.path.join(stage, "jsreftest")):
+        shutil.rmtree(jsreftest)
+    stage_jstests(command_context.topsrcdir, stage)
     kwargs["suite"] = "jstestbrowser"
     return _run_reftest(command_context, **kwargs)
 
