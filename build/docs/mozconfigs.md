@@ -27,8 +27,9 @@ ac_add_options --enable-optimize
 
 #### mk_add_options
 
-This function is used to inject statements into client.mk for execution.
-It is typically used to define variables, notably the object directory.
+This function is used to set variables that `./mach build` reads, and
+`export` statements for the build environment. It is typically used to
+define variables, notably the object directory.
 
 e.g.:
 
