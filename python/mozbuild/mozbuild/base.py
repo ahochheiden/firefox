@@ -935,7 +935,9 @@ class MozbuildObject(ProcessExecutionMixin):
         if srcdir:
             fn = self._run_command_in_srcdir
 
-        append_env = dict(append_env or ())
+        append_env = build_environment(
+            self.mozconfig["make_extra"], self.substs, append_env
+        )
         append_env["MACH"] = "1"
 
         params = {
