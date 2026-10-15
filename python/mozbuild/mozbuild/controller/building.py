@@ -1379,11 +1379,23 @@ def sccache_server_env(upload_path):
     }
 
 
+def _android(substs):
+    return substs.get("MOZ_BUILD_APP") == "mobile/android"
+
+
 BUILD_STEPS = {
     "artifact": lambda substs: substs.get("MOZ_ARTIFACT_BUILDS"),
     "android-fat-aar-artifact": lambda substs: substs.get(
         "MOZ_ANDROID_FAT_AAR_ARCHITECTURES"
     ),
+    "android-stage-package": _android,
+    "android-archive-geckoview": _android,
+}
+
+POST_BUILD_STEPS = ("android-stage-package", "android-archive-geckoview")
+
+BUILD_STEP_ENV = {
+    "android-archive-geckoview": {"GRADLE_INVOKED_WITHIN_MACH_BUILD": "1"},
 }
 
 
@@ -1403,9 +1415,24 @@ def select_build_steps(what, substs, directory=None):
 
 
 def build_step_command(step, substs, environ, topsrcdir, topobjdir, verbose):
+    python = substs["PYTHON3"]
+    mach = mozpath.join(topsrcdir, "mach")
+    if step == "android-stage-package":
+        return [
+            python,
+            "-m",
+            "mozbuild.action.package_configured",
+            "--mode=stage",
+            f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+        ]
+    if step == "android-archive-geckoview":
+        command = [python, mach, "--log-no-times", "android", "archive-geckoview"]
+        if environ.get("MOZ_AUTOMATION"):
+            command.append("--no-configuration-cache")
+        return command
     if step == "artifact":
         command = [
-            mozpath.join(topsrcdir, "mach"),
+            mach,
             "--log-no-times",
             "artifact",
             "install",
@@ -1434,7 +1461,7 @@ def build_step_command(step, substs, environ, topsrcdir, topobjdir, verbose):
         raise ValueError(f"Unknown build step: {step}")
     if verbose:
         command.append("-v")
-    return [substs["PYTHON3"], *command]
+    return [python, *command]
 
 
 class BuildDriver(MozbuildObject):
@@ -1653,12 +1680,22 @@ class BuildDriver(MozbuildObject):
             except ValueError as e:
                 self.log(logging.ERROR, "build_error", {"error": str(e)}, "{error}")
                 return 1
-            if steps:
+            pre_steps = [s for s in steps if s not in POST_BUILD_STEPS]
+            post_steps = [s for s in steps if s in POST_BUILD_STEPS]
+
+            def run_post_steps(env):
+                if not post_steps:
+                    return 0
+                return self._run_build_steps(post_steps, substs, output, verbose, env)
+
+            if pre_steps:
                 status = self._run_build_steps(
-                    steps, substs, output, verbose, append_env
+                    pre_steps, substs, output, verbose, append_env
                 )
-                if not status and (targets is None or targets):
-                    status = None
+            if not status and targets == []:
+                status = run_post_steps(append_env)
+            elif not status:
+                status = None
 
             jobs = self.resolve_num_jobs(jobs, job_size)
 
@@ -1670,6 +1707,8 @@ class BuildDriver(MozbuildObject):
                 status = backend_cls(config).build(
                     self, output, jobs, verbose, targets, append_env=append_env
                 )
+                if status == 0:
+                    status = run_post_steps(append_env)
 
                 if status and clobber_requested:
                     for line in CLOBBER_REQUESTED_MESSAGE.splitlines():
@@ -1758,6 +1797,8 @@ class BuildDriver(MozbuildObject):
 
                     if status != 0:
                         break
+                if not status:
+                    status = run_post_steps(append_env)
 
             elif status is None:
                 # If the backend doesn't specify a build() method, then just
@@ -1770,6 +1811,7 @@ class BuildDriver(MozbuildObject):
                     verbose=verbose,
                     keep_going=keep_going,
                     append_env=append_env,
+                    post_steps=run_post_steps,
                 )
 
             self.log(
@@ -2233,10 +2275,11 @@ class BuildDriver(MozbuildObject):
                     verbose,
                 ),
                 cwd=self.topobjdir,
-                append_env=append_env,
+                append_env={**(append_env or {}), **BUILD_STEP_ENV.get(step, {})},
                 line_handler=output.on_stdout_line,
                 stderr_line_handler=output.on_stderr_line,
                 ensure_exit_code=False,
+                ignore_children=True,
             )
             if status:
                 return status
@@ -2252,6 +2295,7 @@ class BuildDriver(MozbuildObject):
         verbose=None,
         keep_going=False,
         append_env=None,
+        post_steps=lambda env: 0,
     ):
         append_env = dict(append_env or {})
         append_env["TOPSRCDIR"] = self.topsrcdir
@@ -2379,6 +2423,8 @@ class BuildDriver(MozbuildObject):
             # jobserver token.
             try:
                 status = run_make()
+                if not status:
+                    status = post_steps(append_env)
                 if not status and self.substs.get("SCCACHE_VERBOSE_STATS"):
                     ccache = self.substs["CCACHE"]
                     if upload_path := os.environ.get("UPLOAD_PATH"):

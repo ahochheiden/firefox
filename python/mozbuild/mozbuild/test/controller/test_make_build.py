@@ -53,8 +53,17 @@ class TestMakeBuild(unittest.TestCase):
         environ=None,
         makeflags="-j4",
         substs=None,
+        post_status=None,
     ):
         driver = self.driver = self._driver(list(make_extra), make_status, substs or {})
+        kwargs = {}
+        if post_status is not None:
+
+            def post_steps(env):
+                self.calls.append(("post-steps", env))
+                return post_status
+
+            kwargs["post_steps"] = post_steps
 
         @contextlib.contextmanager
         def jobserver(jobs, make):
@@ -64,7 +73,10 @@ class TestMakeBuild(unittest.TestCase):
             building, "jobserver", jobserver
         ), mock.patch.object(building, "make_version", return_value=(4, 4)):
             status = BuildDriver._run_make_build(
-                driver, line_handler=self.calls.append, append_env={"FOO": "1"}
+                driver,
+                line_handler=self.calls.append,
+                append_env={"FOO": "1"},
+                **kwargs,
             )
         calls = [call if isinstance(call, str) else call[:-1] for call in self.calls]
         return status, calls, self.calls
@@ -73,6 +85,35 @@ class TestMakeBuild(unittest.TestCase):
         status, calls, _ = self._run()
         self.assertEqual(status, 0)
         self.assertEqual(calls, [("make",)])
+
+    def test_make_build_post_steps(self):
+        status, calls, full = self._run(
+            environ={"MOZ_AUTOMATION": "1", "UPLOAD_PATH": self._tmp.name},
+            substs={"SCCACHE_VERBOSE_STATS": True, "CCACHE": "/sccache"},
+            makeflags="-j4 --jobserver-auth=3,4",
+            post_status=0,
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            calls,
+            [
+                ("make", "--output-sync=line"),
+                ("post-steps",),
+                ("/sccache", "--show-adv-stats", "--stats-format=json"),
+                "===SCCACHE STATS===",
+                ("/sccache", "--show-adv-stats"),
+                "===================",
+                ("make", "--output-sync=line", "automation/build"),
+            ],
+        )
+        self.assertEqual(full[1][-1]["MAKEFLAGS"], "-j4 --jobserver-auth=3,4")
+
+    def test_make_build_post_steps_failure(self):
+        status, calls, _ = self._run(
+            environ={"MOZ_AUTOMATION": "1"}, make_status=(0,), post_status=3
+        )
+        self.assertEqual(status, 3)
+        self.assertEqual(calls, [("make", "--output-sync=line"), ("post-steps",)])
 
     def test_make_build_found_mozconfig(self):
         mozconfig = os.path.join(self._tmp.name, "mozconfig")
