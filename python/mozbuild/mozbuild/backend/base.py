@@ -194,7 +194,7 @@ class BuildBackend(LoggingMixin):
 
         This should return the status value of a subprocess, where 0 denotes
         success and any other value is an error code. A return value of None
-        indicates that the default 'make -f client.mk' should run.
+        indicates that the default make build should run.
         """
         return None
 

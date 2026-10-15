@@ -94,7 +94,7 @@ ac_add_options --disable-install-strip
 
 #### Starting the build process
 
-Now you start the build process using the regular `make -f client.mk`
+Now you start the build process using the regular `./mach build`
 command.
 
 #### Starting Firefox

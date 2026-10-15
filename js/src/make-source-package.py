@@ -100,7 +100,6 @@ print("")
 rsync_filter_list = """
 # Top-level config and build files
 
-+ /client.mk
 + /configure.py
 + /LICENSE
 + /mach

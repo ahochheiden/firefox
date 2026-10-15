@@ -28,7 +28,7 @@ echo "# My first mozilla config" > mozconfig
 If your mozconfig isn't in your source directory, you can also use the
 `MOZCONFIG` environment variable to specify the path to your
 `mozconfig`. The path you specify **must** be an **absolute** path or
-else `client.mk` will not find it. This is useful if you choose to
+else `./mach` will not find it. This is useful if you choose to
 have multiple `mozconfig` files for different projects or
 configurations (see below for a full example). Note that in the
 `export` example below the filename was not `mozconfig`. Regardless
@@ -51,8 +51,8 @@ will assume that you have put them in your `mozconfig` file.
 
 ## `mozconfig` contains two types of options
 
-- Options prefixed with `mk_add_options` are passed to
-  `client.mk`. The most important of these is `MOZ_OBJDIR`, which
+- Options prefixed with `mk_add_options` are read by
+  `./mach build`. The most important of these is `MOZ_OBJDIR`, which
   controls where your project gets built (also known as the object
   directory).
 - Options prefixed with `ac_add_options` are passed to `configure`,
