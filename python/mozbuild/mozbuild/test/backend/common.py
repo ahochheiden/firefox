@@ -498,6 +498,17 @@ CONFIGS = defaultdict(
                 "WASM_OBJ_SUFFIX": "wasm",
             },
         },
+        "windows-resources": {
+            "defines": {},
+            "substs": {
+                "COMPILE_ENVIRONMENT": "1",
+                "MOZ_WIDGET_TOOLKIT": "windows",
+                "BIN_SUFFIX": ".exe",
+                "LIB_SUFFIX": "lib",
+                "DLL_PREFIX": "",
+                "DLL_SUFFIX": ".dll",
+            },
+        },
     },
 )
 

@@ -1395,8 +1395,6 @@ class TreeMetadataEmitter(LoggingMixin):
         varlist = [
             "DUMP_SYMBOLS_FLAGS",
             "EXTRA_DSO_LDOPTS",
-            "RCFILE",
-            "RCINCLUDE",
             "WIN32_EXE_LDFLAGS",
             "WASM_LIBS",
         ]
