@@ -178,19 +178,4 @@ else
 build/clang-plugin/tests/target-objects: mozilla-config.h
 endif
 endif
-
-# Interdependencies that moz.build world don't know about yet for compilation.
-# Note some others are hardcoded or "guessed" in recursivemake.py and emitter.py
-
-# Rust targets, and export targets that run cbindgen need
-# $topobjdir/.cargo/config.toml to be preprocessed first. Ideally, we'd only set it
-# as a dependency of the rust targets, but unfortunately, that pushes Make to
-# execute them much later than we'd like them to be when the file doesn't exist
-# prior to Make running. So we also set it as a dependency of pre-export, which
-# ensures it exists before recursing the rust targets and the export targets
-# that run cbindgen, tricking Make into keeping them early.
-$(rust_targets): $(DEPTH)/.cargo/config.toml
-ifndef TEST_MOZBUILD
-recurse_pre-export: $(DEPTH)/.cargo/config.toml
-endif
 endif
