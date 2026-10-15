@@ -111,7 +111,7 @@ def parse_args():
 
 def generate_package_data(args):
     # Generate a dictionary mapping test harness names (exactly as they're known to
-    # mozharness and testsuite-targets.mk, ideally) to the set of archive names that
+    # mozharness and the package_tests action, ideally) to the set of archive names that
     # harness depends on to run.
     # mozharness will use this file to determine what test zips to download,
     # which will be an optimization once parts of the main zip are split to harness

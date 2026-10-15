@@ -2,6 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -258,6 +260,134 @@ class TestPackageTests(unittest.TestCase):
         self._write(mozpath.join(self.stage, "stale.txt"))
         self._stage(TEST_PKGS_TARZST=["common"])
         self.assertNotIn("stale.txt", self._staged())
+
+    def _archives(self, statuses):
+        archive_dir = mozpath.join(self.topobjdir, "upload")
+        with mock.patch.object(
+            package_tests.subprocess, "call", side_effect=statuses
+        ) as call:
+            status = package_tests.write_test_archives(
+                ["common", "xpcshell"], self.topobjdir, archive_dir, "firefox"
+            )
+        self.assertTrue(os.path.isdir(archive_dir))
+        return status, call
+
+    def test_package_tests_archives(self):
+        status, call = self._archives([0, 0])
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            sorted(call.call_args_list),
+            [
+                mock.call(
+                    [
+                        sys.executable,
+                        "-m",
+                        "mozbuild.action.test_archive",
+                        name,
+                        mozpath.join(
+                            self.topobjdir, "upload", f"firefox.{name}.tests.tar.zst"
+                        ),
+                    ],
+                    cwd=self.topobjdir,
+                )
+                for name in ("common", "xpcshell")
+            ],
+        )
+
+    def test_package_tests_archives_failure(self):
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            status, _ = self._archives(
+                lambda args, cwd: {"common": 3, "xpcshell": 2}[args[3]]
+            )
+        self.assertEqual(status, 3)
+        self.assertEqual(
+            sorted(stderr.getvalue().splitlines()),
+            [
+                "Writing the common test archive failed with status 3",
+                "Writing the xpcshell test archive failed with status 2",
+            ],
+        )
+
+
+class TestPackageTestsMain(unittest.TestCase):
+    SUBSTS = {
+        "MOZ_PKG_APPNAME": "firefox",
+        "MOZ_PKG_VERSION": "156.0a1",
+        "MOZ_PKG_PLATFORM": "linux-x86_64",
+        "PKG_SUFFIX": ".tar.xz",
+        "MOZ_PKG_DIR_DEFAULT": "firefox",
+        "JSSHELL_NAME": "jsshell.zip",
+        "TEST_PKGS_TARZST": ["common"],
+    }
+
+    def _main(self, environ, download_status=0, argv=(), stage_error=None):
+        with contextlib.ExitStack() as es:
+            es.enter_context(
+                mock.patch.object(package_tests.buildconfig, "substs", self.SUBSTS)
+            )
+            es.enter_context(
+                mock.patch.object(package_tests.buildconfig, "topsrcdir", "/src")
+            )
+            es.enter_context(
+                mock.patch.object(package_tests.buildconfig, "topobjdir", "/obj")
+            )
+            es.enter_context(
+                mock.patch.object(package_tests, "stage", side_effect=stage_error)
+            )
+            es.enter_context(
+                mock.patch.object(package_tests, "write_test_packages_manifest")
+            )
+            es.enter_context(
+                mock.patch.object(
+                    package_tests.download_wpt_manifest,
+                    "main",
+                    return_value=download_status,
+                )
+            )
+            archives = es.enter_context(
+                mock.patch.object(package_tests, "write_test_archives", return_value=0)
+            )
+            es.enter_context(mock.patch.dict(os.environ, environ, clear=True))
+            return package_tests.main(list(argv)), archives
+
+    def test_package_tests_main_upload_path(self):
+        status, archives = self._main({"UPLOAD_PATH": "/upload"})
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            archives.call_args.args,
+            (
+                ["common"],
+                "/obj",
+                os.path.abspath("/upload"),
+                "firefox-156.0a1.en-US.linux-x86_64",
+            ),
+        )
+
+    def test_package_tests_main_dist(self):
+        _, archives = self._main({})
+        self.assertEqual(archives.call_args.args[2], os.path.abspath("/obj/dist"))
+
+    def test_package_tests_main_upload_path_empty(self):
+        _, archives = self._main({"UPLOAD_PATH": ""})
+        self.assertEqual(archives.call_args.args[2], os.path.abspath("/obj/dist"))
+
+    def test_package_tests_main_ab_cd(self):
+        _, archives = self._main({}, argv=["--ab-cd=multi"])
+        self.assertEqual(
+            archives.call_args.args[3], "firefox-156.0a1.multi.linux-x86_64"
+        )
+
+    def test_package_tests_main_wpt_manifest_failure(self):
+        status, archives = self._main({}, download_status=1)
+        self.assertEqual(status, 1)
+        self.assertEqual(archives.call_count, 0)
+
+    def test_package_tests_main_stage_failure(self):
+        status, archives = self._main(
+            {}, stage_error=package_tests.subprocess.CalledProcessError(3, [])
+        )
+        self.assertEqual(status, 3)
+        self.assertEqual(archives.call_count, 0)
 
 
 if __name__ == "__main__":

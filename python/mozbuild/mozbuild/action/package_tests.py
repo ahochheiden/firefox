@@ -8,10 +8,12 @@ import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import buildconfig
 import mozpack.path as mozpath
 
+from mozbuild.action import download_wpt_manifest
 from mozbuild.packaging import PackagePaths
 
 TEST_EXTENSIONS = ("specialpowers@mozilla.org.xpi",)
@@ -182,8 +184,33 @@ def write_test_packages_manifest(substs, topsrcdir, paths):
     ])
 
 
+def write_test_archives(archives, topobjdir, archive_dir, basename):
+    os.makedirs(archive_dir, exist_ok=True)
+
+    def write(name):
+        if status := subprocess.call(
+            [
+                sys.executable,
+                "-m",
+                "mozbuild.action.test_archive",
+                name,
+                mozpath.join(archive_dir, f"{basename}.{name}.tests.tar.zst"),
+            ],
+            cwd=topobjdir,
+        ):
+            print(
+                f"Writing the {name} test archive failed with status {status}",
+                file=sys.stderr,
+            )
+        return status
+
+    with ThreadPoolExecutor(max_workers=os.cpu_count()) as executor:
+        statuses = list(executor.map(write, archives))
+    return next((status for status in statuses if status), 0)
+
+
 def _parser():
-    parser = argparse.ArgumentParser(description="Stage the test packages.")
+    parser = argparse.ArgumentParser(description="Stage and archive the test packages.")
     parser.add_argument("--ab-cd", default="en-US", help="The locale being packaged")
     return parser
 
@@ -199,12 +226,20 @@ def main(argv):
         ab_cd=args.ab_cd,
         simple_name=os.environ.get("MOZ_SIMPLE_PACKAGE_NAME") or None,
     )
+    archive_dir = os.environ.get("UPLOAD_PATH") or paths.pkg_output_dir
     try:
         stage(substs, topsrcdir, topobjdir)
         write_test_packages_manifest(substs, topsrcdir, paths)
     except subprocess.CalledProcessError as e:
         return e.returncode
-    return 0
+    if download_wpt_manifest.main():
+        return 1
+    return write_test_archives(
+        substs.get("TEST_PKGS_TARZST", []),
+        topobjdir,
+        os.path.abspath(archive_dir),
+        paths.basename,
+    )
 
 
 if __name__ == "__main__":
