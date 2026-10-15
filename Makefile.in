@@ -60,8 +60,12 @@ endif
 
 ifdef MOZ_WIDGET_TOOLKIT
 ifdef ENABLE_TESTS
-# Additional makefile targets to call automated test suites
-include $(topsrcdir)/testing/testsuite-targets.mk
+# Package up the tests and test harnesses. Prepare _tests before any of the
+# other staging/packaging steps.
+package-tests: install-test-files
+	$(call py_action,package_tests,--ab-cd=$(AB_CD) $(if $(MOZ_SIMPLE_PACKAGE_NAME),--simple-package-name=$(MOZ_SIMPLE_PACKAGE_NAME)))
+
+.PHONY: package-tests
 endif
 endif
 
