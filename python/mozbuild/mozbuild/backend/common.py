@@ -8,6 +8,7 @@ import os
 import pathlib
 from collections import defaultdict
 from operator import itemgetter
+from typing import NamedTuple
 
 import mozpack.path as mozpath
 
@@ -147,6 +148,43 @@ TARGET_ACTIONS = {
     ),
     "package-compare": lambda substs: ("mozbuild.action.package_compare",),
 }
+
+
+class LocaleRepackDescription(NamedTuple):
+    """Where the repack of one locale reads and writes, and how the build
+    packages it.
+
+    ``config`` is relative to the top source directory and every other path to
+    the object directory. ``listing`` and the stamps mark the three steps that
+    scan, merge and stage the locale. ``xpi_stage`` holds the staged locale.
+    ``packaging`` names the packaging steps of this build, in order.
+    """
+
+    locale: str
+    config: str
+    listing: str
+    merge_stamp: str
+    stage_stamp: str
+    xpi_stage: str
+    packaging: tuple
+
+
+def locale_repack_description(obj):
+    """The ``LocaleRepackDescription`` of the ``LocaleRepack`` ``obj``."""
+    substs = obj.config.substs
+    locale = obj.locale
+    packaging = ("langpack", "repackage-zip")
+    if substs.get("OS_ARCH") == "WINNT":
+        packaging += ("package-win32-installer",)
+    return LocaleRepackDescription(
+        locale=locale,
+        config=mozpath.relpath(obj.l10n_toml.full_path, obj.topsrcdir),
+        listing=mozpath.join(obj.relobjdir, f"{locale}.l10n-listing"),
+        merge_stamp=mozpath.join(obj.relobjdir, f"{locale}.merge.stamp"),
+        stage_stamp=mozpath.join(obj.relobjdir, f"{locale}.stage.stamp"),
+        xpi_stage=f"dist/xpi-stage/locale-{locale}",
+        packaging=packaging,
+    )
 
 
 def pattern_link_parts(source):
