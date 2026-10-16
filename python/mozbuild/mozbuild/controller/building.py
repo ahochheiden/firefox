@@ -50,7 +50,6 @@ from ..base import (
     build_environment,
     crash_diagnostics_environment,
     mozconfig_exports,
-    split_job_flags,
 )
 from ..compilation.warnings import (
     RE_STRIP_COLORS,
@@ -2304,37 +2303,6 @@ class BuildDriver(MozbuildObject):
 
         mozconfig = self.mozconfig
 
-        mozconfig_make_lines = []
-        for arg in mozconfig["make_extra"] or []:
-            mozconfig_make_lines.append(arg)
-
-        _, make_flags = split_job_flags(mozconfig["make_flags"])
-        if make_flags:
-            mozconfig_make_lines.append(f"MOZ_MAKE_FLAGS={' '.join(make_flags)}")
-        objdir = mozpath.normsep(self.topobjdir)
-        mozconfig_make_lines.append("MOZ_OBJDIR=%s" % objdir)
-        mozconfig_make_lines.append("OBJDIR=%s" % objdir)
-
-        if mozconfig["path"]:
-            mozconfig_make_lines.append(
-                "FOUND_MOZCONFIG=%s" % mozpath.normsep(mozconfig["path"])
-            )
-            mozconfig_make_lines.append("export FOUND_MOZCONFIG")
-
-        # The .mozconfig.mk file only contains exported variables and lines with
-        # UPLOAD_EXTRA_FILES.
-        mozconfig_filtered_lines = [
-            line
-            for line in mozconfig_make_lines
-            # Bug 1418122 investigate why UPLOAD_EXTRA_FILES is special and
-            # remove it.
-            if line.startswith("export ") or "UPLOAD_EXTRA_FILES" in line
-        ]
-
-        mozconfig_mk = mozpath.join(self.topobjdir, ".mozconfig.mk")
-        with FileAvoidWrite(mozconfig_mk) as fh:
-            fh.write("\n".join(mozconfig_filtered_lines))
-
         # Copy the original mozconfig to the objdir.
         mozconfig_objdir = mozpath.join(self.topobjdir, ".mozconfig")
         if mozconfig["path"]:
@@ -2348,15 +2316,15 @@ class BuildDriver(MozbuildObject):
                 if e.errno != errno.ENOENT:
                     raise
 
-        if mozconfig_make_lines:
+        if exports := mozconfig_exports(mozconfig["make_extra"]):
             self.log(
                 logging.WARNING,
                 "mozconfig_content",
                 {
                     "path": mozconfig["path"],
-                    "content": "\n    ".join(mozconfig_make_lines),
+                    "content": "\n    ".join(f"{k}={v}" for k, v in exports.items()),
                 },
-                "Adding make options from {path}\n    {content}",
+                "Adding environment from {path}\n    {content}",
             )
 
         append_env["OBJDIR"] = mozpath.normsep(self.topobjdir)
