@@ -59,6 +59,7 @@ from .data import (
     Library,
     LicenseError,
     Linkable,
+    LocaleRepack,
     LocalInclude,
     LocalizedFiles,
     LocalizedPreprocessedFiles,
@@ -1839,6 +1840,8 @@ class TreeMetadataEmitter(LoggingMixin):
 
         yield from self._process_xpi_archive(context)
 
+        yield from self._process_locale_repacks(context)
+
         computed_as_flags.resolve_flags("MOZBUILD", context.get("ASFLAGS"))
 
         if context.get("USE_NASM") is True:
@@ -2206,6 +2209,20 @@ class TreeMetadataEmitter(LoggingMixin):
         if testdir := context.get("XPI_TESTDIR"):
             destdir = mozpath.relpath(testdir.full_path, context.config.topobjdir)
         yield XPIArchive(context, name, destdir)
+
+    def _process_locale_repacks(self, context):
+        config = context.get("L10N_REPACK_CONFIG")
+        if not config:
+            return
+        if not os.path.exists(config.full_path):
+            raise SandboxValidationError(
+                f"L10N_REPACK_CONFIG {config.full_path} does not exist.", context
+            )
+        context.add_source(mozpath.normsep(config.full_path))
+        with open(config.full_path, encoding="utf-8") as fh:
+            locales = toml.load(fh).get("locales", [])
+        for locale in sorted(set(locales) - {"en-US"}):
+            yield LocaleRepack(context, locale, config)
 
     def _process_jar_manifests(self, context):
         jar_manifests = context.get("JAR_MANIFESTS", [])

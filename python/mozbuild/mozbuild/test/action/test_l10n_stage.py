@@ -6,9 +6,12 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
+import mozpack.path as mozpath
 from mozunit import main
 
+from mozbuild.action import l10n_stage
 from mozbuild.action.l10n_stage import MissingJarSource, stage_locale
 from mozbuild.frontend.jar_manifest import (
     AB_CD_TOKEN,
@@ -199,6 +202,131 @@ class TestCommLocaleRelsrcdir(unittest.TestCase):
                 (staged / "messenger.dtd").read_text(encoding="utf-8"),
                 "<!-- en-US -->\n",
             )
+
+
+class TestDepFile(unittest.TestCase):
+    def test_dep_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest_path = root / "l10n-manifest.json"
+            write_l10n_manifest(_comm_manifest(), manifest_path)
+            merge_tree = root / "merge-dir" / "de"
+            src = merge_tree / "mail" / "chrome" / "messenger"
+            src.mkdir(parents=True)
+            (src / "messenger.dtd").write_text("<!-- de -->\n", encoding="utf-8")
+            (merge_tree / "coverage.json").write_text("{}\n", encoding="utf-8")
+            dep_file = root / "deps" / "de.stage.stamp.pp"
+            stage_locale(
+                locale="de",
+                manifest_path=manifest_path,
+                merge_tree=merge_tree,
+                dest_xpi_stage=root / "stage",
+                topsrcdir=root / "src",
+                topobjdir=root / "obj",
+                dep_file=str(dep_file),
+                dep_target="de.stage.stamp",
+            )
+
+            deps = " ".join(
+                sorted(
+                    mozpath.normsep(str(p))
+                    for p in (
+                        merge_tree / "coverage.json",
+                        manifest_path,
+                        src / "messenger.dtd",
+                    )
+                )
+            )
+            self.assertEqual(dep_file.read_text(), f"de.stage.stamp: {deps}\n{deps}:\n")
+
+    def test_dep_file_skips_preprocessed_sources_in_dest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "stage"
+            dest.mkdir()
+            src = dest / "generated.inc"
+            src.write_text("#define FOO\n", encoding="utf-8")
+            state = SimpleNamespace(dest=dest, reads=set())
+            l10n_stage._stage_entry(state, str(src), str(dest / "out.txt"), True, {})
+            self.assertEqual(state.reads, set())
+
+    def test_dep_file_preprocessed_includes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = root / "stage"
+            dest.mkdir()
+            src = root / "src.inc"
+            included = root / "included.inc"
+            src.write_text("#include included.inc\n", encoding="utf-8")
+            included.write_text("included\n", encoding="utf-8")
+            state = SimpleNamespace(dest=dest, reads=set())
+            l10n_stage._stage_entry(state, str(src), str(dest / "out.txt"), True, {})
+            self.assertEqual(
+                {mozpath.normsep(p) for p in state.reads},
+                {mozpath.normsep(str(src)), mozpath.normsep(str(included))},
+            )
+
+    def test_dep_file_localized_generated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = mozpath.normsep(tmp)
+            script = f"{root}/gen.py"
+            with open(script, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "def main(output, *inputs, locale):\n"
+                    "    output.write(b'x')\n"
+                    "    return {'returned.txt'}\n"
+                )
+            state = SimpleNamespace(
+                locale="de",
+                dest=f"{root}/stage",
+                topsrcdir=f"{root}/src",
+                merge_tree=f"{root}/merge",
+                reads=set(),
+            )
+            context = SimpleNamespace(
+                relsrcdir="app", locale_relsrcdir="app", install_subdir=""
+            )
+            gen = SimpleNamespace(
+                script=script,
+                method="main",
+                inputs=["input.txt"],
+                outputs=["out.txt"],
+                force=True,
+            )
+            l10n_stage._run_localized_generated(state, context, gen)
+            self.assertEqual(
+                state.reads, {script, f"{root}/src/app/input.txt", "returned.txt"}
+            )
+
+    def test_dep_file_wildcard_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = mozpath.normsep(tmp)
+            nested = Path(root) / "src" / "app" / "en-US" / "nested"
+            nested.mkdir(parents=True)
+            (nested / "a.ftl").write_text("a\n", encoding="utf-8")
+            state = SimpleNamespace(topsrcdir=f"{root}/src", reads=set())
+            dirs = SimpleNamespace(relsrcdir="app")
+            matches = list(
+                l10n_stage._expand_wildcard_jar_source(
+                    state, dirs, "en-US/**/*.ftl", False
+                )
+            )
+            self.assertEqual(
+                matches, [(f"{root}/src/app/en-US/nested/a.ftl", "nested/a.ftl")]
+            )
+            self.assertEqual(
+                state.reads,
+                {f"{root}/src/app/en-US", f"{root}/src/app/en-US/nested"},
+            )
+
+    def test_dep_file_without_dep_target(self):
+        with self.assertRaises(SystemExit):
+            l10n_stage.main([
+                "--locale=de",
+                "--manifest=l10n-manifest.json",
+                "--merge-tree=merge-dir/de",
+                "--dest=stage",
+                "--dep-file=de.stage.stamp.pp",
+            ])
 
 
 class TestChromeManifestOrdering(unittest.TestCase):

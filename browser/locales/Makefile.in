@@ -28,22 +28,4 @@ chrome-%:
 	$(if $(filter en-US,$(AB_CD)),, @$(MAKE) merge-$*)
 	$(call py_action,l10n_stage,--locale=$* --manifest=$(DEPTH)/l10n-manifest.json --merge-tree=$(BASE_MERGE)/$* --dest=$(DIST)/bin --topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)
 
-package-win32-installer:
-	$(MAKE) -C ../installer/windows CONFIG_DIR=l10ngen/$(AB_CD) ZIP_IN='$(ZIP_OUT)' installer
-
 langpack: langpack-$(AB_CD)
-
-# This is a generic target that will make a langpack, repack ZIP (+tarball)
-# builds, and repack an installer if applicable. It is called from the
-# tinderbox scripts. Alter it with caution.
-
-installers-%: IS_LANGUAGE_REPACK=1
-installers-%:
-	@$(MAKE) clobber-$*
-	@$(MAKE) l10n-$*
-	@$(MAKE) package-langpack-$*
-	@$(MAKE) repackage-zip-$*
-ifeq (WINNT,$(OS_ARCH))
-	@$(MAKE) package-win32-installer AB_CD=$*
-endif
-	@echo 'repackaging done'

@@ -1,0 +1,4 @@
+# Any copyright is dedicated to the Public Domain.
+# http://creativecommons.org/publicdomain/zero/1.0/
+
+L10N_REPACK_CONFIG = "l10n.toml"

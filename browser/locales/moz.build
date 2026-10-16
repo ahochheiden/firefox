@@ -4,6 +4,8 @@
 
 JAR_MANIFESTS += ["jar.mn"]
 
+L10N_REPACK_CONFIG = "l10n.toml"
+
 if CONFIG["MOZ_UPDATER"]:
     LOCALIZED_GENERATED_FILES += ["updater.ini"]
     updater = LOCALIZED_GENERATED_FILES["updater.ini"]

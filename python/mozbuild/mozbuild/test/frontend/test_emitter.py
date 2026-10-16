@@ -26,6 +26,7 @@ from mozbuild.frontend.data import (
     HostRustProgram,
     HostSources,
     IPDLCollection,
+    LocaleRepack,
     LocalInclude,
     LocalizedFiles,
     LocalizedPreprocessedFiles,
@@ -1939,6 +1940,25 @@ class TestEmitterBasic(unittest.TestCase):
         reader = self.reader("xpi-pkgname-without-xpi-name")
         with self.assertRaisesRegex(
             SandboxValidationError, "XPI_PKGNAME set but XPI_NAME not set"
+        ):
+            self.read_topsrcdir(reader)
+
+    def test_locale_repacks(self):
+        reader = self.reader("locale-repacks")
+        objs = self.read_topsrcdir(reader)
+
+        self.assertEqual(
+            [(type(o), o.locale) for o in objs],
+            [(LocaleRepack, "de"), (LocaleRepack, "fr")],
+        )
+        config = mozpath.join(reader.config.topsrcdir, "l10n.toml")
+        self.assertEqual(objs[0].l10n_toml.full_path, config)
+        self.assertIn(config, {mozpath.normsep(p) for p in objs[0].context_all_paths})
+
+    def test_locale_repacks_missing_config(self):
+        reader = self.reader("locale-repacks-missing-config")
+        with self.assertRaisesRegex(
+            SandboxValidationError, "L10N_REPACK_CONFIG .*l10n.toml does not exist"
         ):
             self.read_topsrcdir(reader)
 

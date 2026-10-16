@@ -1255,6 +1255,15 @@ class XPIArchive(ContextDerived):
         return mozpath.join(destdir, self.name + ".xpi")
 
 
+class LocaleRepack(ContextDerived):
+    __slots__ = ("locale", "l10n_toml")
+
+    def __init__(self, context, locale, l10n_toml):
+        ContextDerived.__init__(self, context)
+        self.locale = locale
+        self.l10n_toml = l10n_toml
+
+
 class BaseSources(ContextDerived):
     """Base class for files to be compiled during the build."""
 

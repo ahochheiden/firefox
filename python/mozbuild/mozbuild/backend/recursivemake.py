@@ -21,6 +21,7 @@ from mozbuild.backend.common import (
     add_preprocess_entry,
     chrome_manifest_contents,
     configured_defines,
+    locale_repack_description,
     objdir_preprocess_entries,
     pattern_link_dest,
     pattern_link_parts,
@@ -59,6 +60,7 @@ from ..frontend.data import (
     HostSources,
     InstallationTarget,
     Linkable,
+    LocaleRepack,
     LocalInclude,
     LocalizedFiles,
     LocalizedPreprocessedFiles,
@@ -744,6 +746,9 @@ class RecursiveMakeBackend(MakeBackend):
 
         elif isinstance(obj, TestManifest):
             self._process_test_manifest(obj, backend_file)
+
+        elif isinstance(obj, LocaleRepack):
+            self._process_locale_repack(obj, backend_file)
 
         else:
             return False
@@ -1696,6 +1701,100 @@ class RecursiveMakeBackend(MakeBackend):
         self._install_manifests["_tests"].add_optional_exists(
             mozpath.join(obj.install_target[len("_tests") + 1 :], dest_basename)
         )
+
+    def _process_locale_repack(self, obj, backend_file):
+        repack = locale_repack_description(obj)
+        locale = repack.locale
+        config = mozpath.join("$(topsrcdir)", repack.config)
+        scan = mozpath.basename(repack.listing)
+        listing = f"{scan}.txt"
+        merge = mozpath.basename(repack.merge_stamp)
+        stage = mozpath.basename(repack.stage_stamp)
+        installers = [f"{step}-{locale}" for step in repack.packaging]
+        targets = [listing, merge, stage, *installers, f"installers-{locale}"]
+
+        mk = Makefile()
+        mk.add_statement(f"{' '.join(targets)}: AB_CD = {locale}")
+        mk.add_statement(f"{' '.join(targets)}: IS_LANGUAGE_REPACK = 1")
+        mk.create_rule([scan]).add_commands([
+            f"$(call py_action,l10n_listing {locale},--locale={locale} "
+            f"--config={config} --l10n-base=$(L10NBASEDIR) --output={listing} "
+            f"--dep-file=$(MDDEPDIR)/{merge}.pp --dep-target={merge})"
+        ])
+        mk.add_statement(f"{listing}: {scan} ;")
+        mk.create_rule([merge]).add_dependencies([listing]).add_commands([
+            f"$(call py_action,l10n_merge {locale},--locale={locale} "
+            f"--config={config} --l10n-base=$(L10NBASEDIR) --target=$(BASE_MERGE))",
+            "@$(TOUCH) $@",
+        ])
+        mk.create_rule([stage]).add_dependencies([
+            merge,
+            "$(DEPTH)/l10n-manifest.json",
+        ]).add_commands([
+            f"$(call py_action,l10n_stage {locale},--locale={locale} "
+            "--manifest=$(DEPTH)/l10n-manifest.json "
+            f"--merge-tree=$(BASE_MERGE)/{locale} "
+            f"--dest={self._dist_path(repack.xpi_stage)} "
+            "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) "
+            f"--dep-file=$(MDDEPDIR)/{stage}.pp --dep-target={stage})",
+            "@$(TOUCH) $@",
+        ])
+        mk.create_rule([f"merge-{locale}"]).add_dependencies([merge])
+        mk.create_rule([f"l10n-{locale}"]).add_dependencies([stage])
+        mk.create_rule([f"langpack-{locale}"]).add_dependencies([stage]).add_commands([
+            "$(NSINSTALL) -D $(DIST)/$(PKG_LANGPACK_PATH)",
+            f"$(call py_action,package_langpack {locale},--locale={locale} "
+            f"--xpi-stage={self._dist_path(repack.xpi_stage)} "
+            "--metadata=$(LANGPACK_METADATA) "
+            "--output=$(ABS_DIST)/$(PKG_LANGPACK_PATH)$(PKG_LANGPACK_BASENAME).xpi "
+            "--eid='$(MOZ_LANGPACK_EID)' --app-version=$(MOZ_APP_VERSION) "
+            "--max-app-ver=$(MOZ_APP_MAXVERSION) --app-name='$(MOZ_APP_DISPLAYNAME)' "
+            "--l10n-basedir='$(L10NBASEDIR)' $(addprefix --include=,$(PKG_ZIP_DIRS)))",
+        ])
+        mk.create_rule([f"repackage-zip-{locale}"]).add_dependencies([
+            stage
+        ]).add_commands([
+            f"$(call py_action,l10n_repackage {locale},--locale={locale} "
+            "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
+            "--unpack-distdir='$(L10N_STAGE)/$(MOZ_PKG_DIR)' "
+            "--en-us-package='$(foreach AB_CD,en-US,$(ABS_DIST)/$(PACKAGE))' "
+            "--stagedist='$(STAGEDIST)' "
+            f"--xpi-stage='{self._dist_path(repack.xpi_stage, '$(ABS_DIST)')}' "
+            "--pkg-dir='$(MOZ_PKG_DIR)' --pkg-format=$(MOZ_PKG_FORMAT) "
+            "--pkg-filename='$(PACKAGE)' --tar=$(TAR) --output='$(ZIP_OUT)' "
+            "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
+            "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
+            "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "
+            "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
+            "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
+            "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
+            "$(if $(MOZ_PACKAGER_MINIFY),--minify) $(MOZ_PACKAGE_EXTRA_ARGS))",
+        ])
+        if f"package-win32-installer-{locale}" in installers:
+            mk.create_rule([f"package-win32-installer-{locale}"]).add_dependencies([
+                f"repackage-zip-{locale}"
+            ]).add_commands([
+                f"$(MAKE) -C ../installer/windows CONFIG_DIR=l10ngen/{locale} "
+                f"ZIP_IN='$(ZIP_OUT)' AB_CD={locale} installer"
+            ])
+        # This is a generic target that will make a langpack, repack ZIP (+tarball)
+        # builds, and repack an installer if applicable. It is called from the
+        # tinderbox scripts. Alter it with caution.
+        mk.create_rule([f"installers-{locale}"]).add_dependencies(installers)
+        mk.create_rule([".PHONY"]).add_dependencies([
+            scan,
+            f"merge-{locale}",
+            f"l10n-{locale}",
+            *installers,
+            f"installers-{locale}",
+        ])
+        mk.add_statement(
+            f"EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/{merge}.pp $(MDDEPDIR)/{stage}.pp"
+        )
+        mk.dump(backend_file, removal_guard=False)
+
+    def _dist_path(self, path, dist="$(DIST)"):
+        return mozpath.join(dist, mozpath.relpath(path, "dist"))
 
     def _process_test_manifest(self, obj, backend_file):
         # Much of the logic in this function could be moved to CommonBackend.
