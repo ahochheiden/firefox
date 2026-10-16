@@ -17,6 +17,7 @@ from mozshellutil import quote as shell_quote
 
 from mozbuild import frontend
 from mozbuild.backend.common import (
+    TARGET_ACTIONS,
     add_preprocess_entry,
     chrome_manifest_contents,
     configured_defines,
@@ -1091,6 +1092,14 @@ class RecursiveMakeBackend(MakeBackend):
             underscored = manifest.replace("/", "_")
             rule = root_deps_mk.create_rule([f"install-{underscored}"])
             rule.add_dependencies([f"install-{manifest}"])
+
+        targets = ("uploadsymbols", "package-generated-sources")
+        root_deps_mk.create_rule([".PHONY"]).add_dependencies(targets)
+        for target in targets:
+            module, *args = TARGET_ACTIONS[target]
+            root_deps_mk.create_rule([target]).add_commands([
+                f"$(call py_action,{module.rpartition('.')[2]},{' '.join(args)})"
+            ])
 
         root_mk.add_statement("include root-deps.mk")
 

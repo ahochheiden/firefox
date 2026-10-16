@@ -78,18 +78,6 @@ endif
 buildsymbols:
 	$(call py_action,package_symbols)
 
-uploadsymbols:
-	$(call py_action,package_symbols,--upload)
-
-.PHONY: package-generated-sources
-package-generated-sources:
-	$(call py_action,package_generated_sources)
-# Only the builds compared by taskcluster/kinds/diffoscope/reproducible.yml
-# set MOZ_RUST_ARTIFACT_HASHES.
-ifdef MOZ_RUST_ARTIFACT_HASHES
-	$(call py_action,rust_artifact_hashes)
-endif
-
 ifdef JS_STANDALONE
 # Delegate js-specific rules to js
 install:

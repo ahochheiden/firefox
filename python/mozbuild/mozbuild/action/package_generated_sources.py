@@ -10,6 +10,7 @@ import mozpack.path as mozpath
 from mozpack.archive import create_tar_gz_from_files
 from mozpack.files import BaseFile
 
+from mozbuild.action import rust_artifact_hashes
 from mozbuild.generated_sources import get_generated_sources
 from mozbuild.packaging import configured_package_paths
 
@@ -50,6 +51,11 @@ def main(argv):
     files = dict(filter(is_valid_entry, get_generated_sources()))
     with open(outputfile, "wb") as fh:
         create_tar_gz_from_files(fh, files, compresslevel=5)
+
+    # Only the builds compared by taskcluster/kinds/diffoscope/reproducible.yml
+    # set MOZ_RUST_ARTIFACT_HASHES.
+    if os.environ.get("MOZ_RUST_ARTIFACT_HASHES"):
+        return rust_artifact_hashes.main([])
 
 
 if __name__ == "__main__":

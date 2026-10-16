@@ -68,6 +68,22 @@ class TestPackageGeneratedSources(unittest.TestCase):
                 ["target.generated-files.tar.gz"],
             )
 
+    def test_rust_artifact_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "dist"))
+            with _patched(tmp), mock.patch.dict(
+                os.environ, {"MOZ_RUST_ARTIFACT_HASHES": "1"}
+            ):
+                package_generated_sources.main([])
+
+            self.assertEqual(
+                sorted(os.listdir(os.path.join(tmp, "dist"))),
+                [
+                    "firefox-156.0a1.en-US.linux-x86_64.generated-files.tar.gz",
+                    "firefox-156.0a1.en-US.linux-x86_64.rust-artifacts.txt",
+                ],
+            )
+
 
 if __name__ == "__main__":
     mozunit.main()
