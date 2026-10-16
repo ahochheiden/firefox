@@ -12,8 +12,10 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter, namedtuple
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from itertools import dropwhile, islice, takewhile
 from pathlib import Path
@@ -1413,6 +1415,82 @@ def select_build_steps(what, substs, directory=None):
     return steps, targets
 
 
+# Automation build steps. Everything in AUTOMATION_STEPS also gets used in
+# TIERS for mach display. The steps are sorted here in the order that they
+# will be executed, and a step has to come after the steps it depends on.
+AUTOMATION_STEPS = {
+    "package-tests": "MOZ_AUTOMATION_PACKAGE_TESTS",
+    "buildsymbols": "MOZ_AUTOMATION_BUILD_SYMBOLS",
+    "uploadsymbols": "MOZ_AUTOMATION_UPLOAD_SYMBOLS",
+    "package": "MOZ_AUTOMATION_PACKAGE",
+    "package-generated-sources": "MOZ_AUTOMATION_PACKAGE_GENERATED_SOURCES",
+    "upload": "MOZ_AUTOMATION_UPLOAD",
+    "check": "MOZ_AUTOMATION_CHECK",
+}
+
+# Dependencies between automation build steps
+AUTOMATION_STEP_DEPS = {
+    "uploadsymbols": ("buildsymbols",),
+    "upload": ("package", "package-tests", "buildsymbols", "package-generated-sources"),
+    # Run the check tier after everything else.
+    "check": tuple(s for s in AUTOMATION_STEPS if s != "check"),
+}
+
+
+def select_automation_steps(substs, environ):
+    disabled = set()
+    # We can't package tests if they aren't enabled.
+    if not substs.get("ENABLE_TESTS"):
+        disabled.add("package-tests")
+    # Narrow the definition of cross compilation to not include win32 builds
+    # on win64.
+    fuzzy_cross_compile = substs.get("CROSS_COMPILE") and not (
+        str(substs.get("HOST_OS_ARCH")) == substs.get("OS_TARGET")
+        and substs.get("TARGET_CPU", "").startswith("x86")
+    )
+    # Don't run check when cross compiling, when doing artifact builds
+    # or when building instrumented builds for PGO.
+    if (
+        environ.get("USE_ARTIFACT")
+        or fuzzy_cross_compile
+        or substs.get("MOZ_PROFILE_GENERATE")
+    ):
+        disabled.add("check")
+    if not (substs.get("COMPILE_ENVIRONMENT") or substs.get("MOZ_ARTIFACT_BUILDS")):
+        disabled.update(set(AUTOMATION_STEPS) - {"package-tests", "upload"})
+    return [
+        step
+        for step, var in AUTOMATION_STEPS.items()
+        if step not in disabled and "1" in environ.get(var, "").split()
+    ]
+
+
+def run_automation_steps(steps, run_step, keep_going=False):
+    failed = threading.Event()
+    skipped = object()
+
+    def run_after(step, deps):
+        if any(dep.result() for dep in deps) or (failed.is_set() and not keep_going):
+            return skipped
+        if status := run_step(step):
+            failed.set()
+        return status
+
+    futures = {}
+    with ThreadPoolExecutor(max_workers=max(len(steps), 1)) as pool:
+        for step in steps:
+            # A step only runs if the corresponding MOZ_AUTOMATION_* variable is
+            # enabled. This means, for example, if we enable MOZ_AUTOMATION_UPLOAD,
+            # then 'buildsymbols' will only run if MOZ_AUTOMATION_BUILD_SYMBOLS is
+            # also set.
+            deps = [
+                futures[d] for d in AUTOMATION_STEP_DEPS.get(step, ()) if d in futures
+            ]
+            futures[step] = pool.submit(run_after, step, deps)
+    statuses = [f.result() for f in futures.values()]
+    return next((s for s in statuses if s and s is not skipped), 0)
+
+
 def build_step_command(step, substs, environ, topsrcdir, topobjdir, verbose):
     python = substs["PYTHON3"]
     mach = mozpath.join(topsrcdir, "mach")
@@ -2351,7 +2429,11 @@ class BuildDriver(MozbuildObject):
                     ignore_children=True,
                 )
 
-            def run_make(*targets):
+            def run_make(
+                *targets,
+                line_handler=line_handler,
+                stderr_line_handler=stderr_line_handler,
+            ):
                 return self._run_make(
                     target=[*flags, *targets],
                     ensure_exit_code=False,
@@ -2420,7 +2502,42 @@ class BuildDriver(MozbuildObject):
                     )
                     line_handler("===================")
                 if not status and automation:
-                    status = run_make("automation/build")
+                    steps = select_automation_steps(
+                        self.substs, {**os.environ, **append_env}
+                    )
+                    lock = threading.Lock()
+
+                    def emit(handler, line):
+                        if handler:
+                            with lock:
+                                handler(line)
+
+                    def prefixed(step, handler):
+                        return lambda line: emit(
+                            handler,
+                            line
+                            if line.startswith("BUILDSTATUS")
+                            else f"{step}> {line}",
+                        )
+
+                    def run_step(step):
+                        if step != "check":
+                            emit(line_handler, f"BUILDSTATUS TIER_START {step}")
+                        step_status = run_make(
+                            step,
+                            *(["--keep-going"] if step == "check" else []),
+                            line_handler=prefixed(step, line_handler),
+                            stderr_line_handler=prefixed(step, stderr_line_handler)
+                            if stderr_line_handler
+                            else None,
+                        )
+                        if not step_status and step != "check":
+                            emit(line_handler, f"BUILDSTATUS TIER_FINISH {step}")
+                        return step_status
+
+                    if steps:
+                        emit(line_handler, f"BUILDSTATUS TIERS {' '.join(steps)}")
+                    status = run_automation_steps(steps, run_step, keep_going)
             finally:
                 if sccache:
                     # Terminate sccache server. This prints sccache stats.

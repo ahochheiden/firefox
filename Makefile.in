@@ -39,7 +39,10 @@ install_manifest_depends = \
   $(BUILD_BACKEND_FILES) \
   $(NULL)
 
-include $(topsrcdir)/build/moz-automation.mk
+ifndef JS_STANDALONE
+include $(topsrcdir)/toolkit/mozapps/installer/package-name.mk
+include $(topsrcdir)/toolkit/mozapps/installer/upload-files.mk
+endif
 
 # Dummy rule for the cases below where we don't depend on dist/include
 recurse_pre-export:
@@ -62,7 +65,7 @@ endif
 endif
 
 default all::
-	$(call BUILDSTATUS,TIERS $(TIERS) $(if $(MOZ_AUTOMATION),$(MOZ_AUTOMATION_TIERS)))
+	$(call BUILDSTATUS,TIERS $(TIERS))
 
 include $(topsrcdir)/config/rules.mk
 
