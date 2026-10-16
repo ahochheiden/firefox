@@ -434,8 +434,8 @@ public/build/sbom-build-tooling.json
 option of the same name, which adds a `GENERATED_FILES` entry for
 `<objdir>/sbom.json` and one for `<objdir>/sbom-build-tooling.json` to the
 top-level `moz.build`. The build graph schedules them like any other generated
-file, and `automation/upload` picks the results up. The generator is strict
-there, so an unparseable `moz.yaml`, or a build tooling document without
+file, and the `upload` automation step picks the results up. The generator is
+strict there, so an unparseable `moz.yaml`, or a build tooling document without
 `cargo metadata` to tell the tooling crates apart, fails the build rather than
 silently shrinking the SBOM. The variable is set per task in
 `taskcluster/kinds/build/`, so whether a given build produces an SBOM is
