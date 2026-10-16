@@ -132,7 +132,7 @@ class PackagePaths:
         self.stub_installer_basename = f"{basename}.installer-stub"
         self.checksums_file = mozpath.join(pkg_output_dir, f"{basename}.checksums")
         self.langpack = (
-            f"{substs.get('PKG_LANGPACK_PATH', '')}"
+            ("" if simple_name else substs.get("PKG_LANGPACK_PATH", ""))
             + langpack_basename(
                 appname=substs["MOZ_PKG_APPNAME"],
                 version=substs["MOZ_PKG_VERSION"],

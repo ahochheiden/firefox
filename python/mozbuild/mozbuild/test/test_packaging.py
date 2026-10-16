@@ -238,6 +238,19 @@ def test_package_paths_simple_name():
     assert paths.sourcestamp_file == "/obj/dist/target.txt"
 
 
+def test_package_paths_langpack():
+    substs = {**_SUBSTS, "PKG_LANGPACK_PATH": "win64/xpi/"}
+    paths = PackagePaths(substs=substs, dist_dir="/obj/dist", ab_cd="de")
+
+    assert paths.langpack == "win64/xpi/firefox-156.0a1.de.langpack.xpi"
+
+    simple = PackagePaths(
+        substs=substs, dist_dir="/obj/dist", ab_cd="de", simple_name="target"
+    )
+
+    assert simple.langpack == "target.langpack.xpi"
+
+
 def test_configured_package_paths_simple_name():
     paths = configured_package_paths(
         substs=_SUBSTS,
