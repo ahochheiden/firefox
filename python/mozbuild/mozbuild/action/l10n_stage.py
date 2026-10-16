@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import shutil
 import sys
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ from mozbuild.frontend.l10n_manifest import (
     LocalizedGenScript,
     load_l10n_manifest,
 )
+from mozbuild.makeutil import write_dep_makefile
 from mozbuild.preprocessor import Preprocessor
 from mozbuild.util import FileAvoidWrite
 
@@ -72,6 +74,8 @@ def stage_locale(
     topsrcdir: Optional[Path] = None,
     topobjdir: Optional[Path] = None,
     mode: str = "langpack",
+    dep_file: Optional[str] = None,
+    dep_target: Optional[str] = None,
 ) -> None:
     dest = dest_xpi_stage
     manifest = load_l10n_manifest(manifest_path)
@@ -84,6 +88,7 @@ def stage_locale(
         topobjdir=topobjdir,
         mode=mode,
     )
+    state.reads.add(str(manifest_path))
     if mode == "langpack" and dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -93,6 +98,11 @@ def stage_locale(
     if mode == "langpack":
         _write_multilocale_txt(state)
     _install_l10n_coverage(state)
+    if dep_file:
+        with FileAvoidWrite(dep_file) as fh:
+            write_dep_makefile(
+                fh, dep_target, sorted(mozpath.normsep(p) for p in state.reads)
+            )
 
 
 class StageState:
@@ -115,6 +125,7 @@ class StageState:
         self.topobjdir = topobjdir
         self.mode = mode
         self.manifest_entries: dict[str, list[str]] = {}
+        self.reads: set[str] = set()
 
 
 @dataclass(frozen=True)
@@ -171,6 +182,7 @@ def _install_l10n_coverage(state: StageState) -> None:
     coverage_dst = state.dest / "localization" / state.locale / "coverage.json"
     coverage_dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(coverage_src, coverage_dst)
+    state.reads.add(str(coverage_src))
 
 
 def _stage_context(state: StageState, context: L10nManifestContextData) -> None:
@@ -231,7 +243,7 @@ def _stage_file_group(
             # the redundant copy.
             if mozpath.normpath(src) == mozpath.normpath(dest_path):
                 continue
-            _stage_entry(src, dest_path, preprocess, defines)
+            _stage_entry(state, src, dest_path, preprocess, defines)
             # !output re-routes: the gen step writes to its default
             # install dir. Once we've copied it to the re-route
             # destination, drop the original.
@@ -338,22 +350,32 @@ def _resolve_locale_defines(
 
 
 def _stage_entry(
-    src: str, dest: str, preprocess: bool, defines: Optional[dict[str, object]]
+    state: StageState,
+    src: str,
+    dest: str,
+    preprocess: bool,
+    defines: Optional[dict[str, object]],
 ) -> None:
     Path(dest).parent.mkdir(parents=True, exist_ok=True)
     Path(dest).unlink(missing_ok=True)
+    reads = {src}
     if preprocess:
-        _preprocess_to(src, dest, defines)
+        reads |= _preprocess_to(src, dest, defines)
     else:
         _copy_to(src, dest)
+    dest_root = state.dest.resolve()
+    state.reads.update(
+        p for p in reads if not Path(p).resolve().is_relative_to(dest_root)
+    )
 
 
-def _preprocess_to(src: str, dest: str, defines: dict[str, object]) -> None:
+def _preprocess_to(src: str, dest: str, defines: dict[str, object]) -> set[str]:
     pp = Preprocessor(defines=defines)
     pp.do_filter("substitution")
     with open(dest, "w", encoding="utf-8", newline="\n") as out:
         pp.out = out
         pp.do_include(src)
+    return pp.includes
 
 
 def _copy_to(src: str, dest: str) -> None:
@@ -436,7 +458,7 @@ def _stage_jar_section(
                 output_path = _resolve_wildcard_output(entry_output, match_rel)
                 dest_rel = mozpath.join(install_target, section_name, output_path)
                 dest_path = mozpath.join(state.dest, dest_rel)
-                _stage_entry(match_src, dest_path, entry.preprocess, defines)
+                _stage_entry(state, match_src, dest_path, entry.preprocess, defines)
             continue
         src = _resolve_jar_source(state, dirs, entry_source, entry.is_locale)
         if not Path(src).is_file():
@@ -450,7 +472,7 @@ def _stage_jar_section(
             )
         dest_rel = mozpath.join(install_target, section_name, entry_output)
         dest_path = mozpath.join(state.dest, dest_rel)
-        _stage_entry(src, dest_path, entry.preprocess, defines)
+        _stage_entry(state, src, dest_path, entry.preprocess, defines)
 
     # Chrome.manifest registration entries for the section. Entries
     # land in <install_target>/<section.name>.manifest, with a
@@ -553,6 +575,8 @@ def _expand_wildcard_jar_source(
 
     pattern_base = mozpath.join(base, *prefix_parts) if prefix_parts else base
     full_pattern = mozpath.join(pattern_base, "/".join(pattern_parts))
+    if not is_locale:
+        state.reads.update(mozpath.normsep(d) for d, _, _ in os.walk(pattern_base))
 
     for match in sorted(glob(full_pattern, recursive=True)):
         if not Path(match).is_file():
@@ -620,6 +644,8 @@ def _run_localized_generated(
     Path(out_dir).mkdir(parents=True, exist_ok=True)
     out_paths = [mozpath.join(out_dir, mozpath.basename(o)) for o in resolved_outputs]
 
+    state.reads.add(gen.script)
+    state.reads.update(resolved_inputs)
     if not gen.force and all(Path(p).exists() for p in out_paths):
         return
 
@@ -641,6 +667,8 @@ def _run_localized_generated(
             f"LOCALIZED_GENERATED_FILES script {gen.script}:{gen.method} "
             f"returned {ret} for locale {state.locale}"
         )
+    if ret:
+        state.reads.update(ret)
 
 
 def _load_script(script_path: str, method_name: str) -> Callable:
@@ -697,7 +725,15 @@ def main(argv: list[str]) -> int:
         "jar.mn locale entries (used by mach package-multi-locale to "
         "accumulate per-locale chrome into the same dist tree).",
     )
+    parser.add_argument(
+        "--dep-file", help="Make dependency file listing the files staging read"
+    )
+    parser.add_argument(
+        "--dep-target", help="Make target to use in the dependency file"
+    )
     args = parser.parse_args(argv)
+    if bool(args.dep_file) != bool(args.dep_target):
+        parser.error("--dep-file and --dep-target must be passed together")
 
     stage_locale(
         locale=args.locale,
@@ -707,6 +743,8 @@ def main(argv: list[str]) -> int:
         topsrcdir=Path(args.topsrcdir) if args.topsrcdir else None,
         topobjdir=Path(args.topobjdir) if args.topobjdir else None,
         mode=args.mode,
+        dep_file=args.dep_file,
+        dep_target=args.dep_target,
     )
     return 0
 

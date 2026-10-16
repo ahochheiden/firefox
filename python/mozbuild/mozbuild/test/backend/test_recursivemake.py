@@ -346,6 +346,112 @@ class TestRecursiveMakeBackend(BackendTester):
         # install the subst file.
         self.assertTrue(any(l == "recurse_export: sub/export" for l in lines))
 
+    def _locale_repack_lines(self, env):
+        with open(mozpath.join(env.topobjdir, "backend.mk")) as fh:
+            lines = fh.read().splitlines()
+        start = next(i for i, l in enumerate(lines) if l.endswith("AB_CD = de"))
+        end = next(i for i, l in enumerate(lines) if l.startswith("EXTRA_MDDEPEND"))
+        return lines[start : end + 1]
+
+    def test_locale_repacks(self):
+        env = self._consume("locale-repacks", RecursiveMakeBackend)
+        targets = "de.l10n-listing.txt de.merge.stamp de.stage.stamp langpack-de repackage-zip-de installers-de"
+        self.assertEqual(
+            self._locale_repack_lines(env),
+            [
+                f"{targets}: AB_CD = de",
+                f"{targets}: IS_LANGUAGE_REPACK = 1",
+                "de.l10n-listing:",
+                "\t$(call py_action,l10n_listing de,--locale=de "
+                "--config=$(topsrcdir)/l10n.toml --l10n-base=$(L10NBASEDIR) "
+                "--output=de.l10n-listing.txt "
+                "--dep-file=$(MDDEPDIR)/de.merge.stamp.pp --dep-target=de.merge.stamp)",
+                "de.l10n-listing.txt: de.l10n-listing ;",
+                "de.merge.stamp: de.l10n-listing.txt",
+                "\t$(call py_action,l10n_merge de,--locale=de "
+                "--config=$(topsrcdir)/l10n.toml --l10n-base=$(L10NBASEDIR) "
+                "--target=$(BASE_MERGE))",
+                "\t@$(TOUCH) $@",
+                "de.stage.stamp: de.merge.stamp $(DEPTH)/l10n-manifest.json",
+                "\t$(call py_action,l10n_stage de,--locale=de "
+                "--manifest=$(DEPTH)/l10n-manifest.json "
+                "--merge-tree=$(BASE_MERGE)/de --dest=$(DIST)/xpi-stage/locale-de "
+                "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) "
+                "--dep-file=$(MDDEPDIR)/de.stage.stamp.pp --dep-target=de.stage.stamp)",
+                "\t@$(TOUCH) $@",
+                "merge-de: de.merge.stamp",
+                "l10n-de: de.stage.stamp",
+                "langpack-de: de.stage.stamp",
+                "\t$(NSINSTALL) -D $(DIST)/$(PKG_LANGPACK_PATH)",
+                "\t$(call py_action,package_langpack de,--locale=de "
+                "--xpi-stage=$(DIST)/xpi-stage/locale-de "
+                "--metadata=$(LANGPACK_METADATA) "
+                "--output=$(ABS_DIST)/$(PKG_LANGPACK_PATH)$(PKG_LANGPACK_BASENAME).xpi "
+                "--eid='$(MOZ_LANGPACK_EID)' --app-version=$(MOZ_APP_VERSION) "
+                "--max-app-ver=$(MOZ_APP_MAXVERSION) "
+                "--app-name='$(MOZ_APP_DISPLAYNAME)' --l10n-basedir='$(L10NBASEDIR)' "
+                "$(addprefix --include=,$(PKG_ZIP_DIRS)))",
+                "repackage-zip-de: de.stage.stamp",
+                "\t$(call py_action,l10n_repackage de,--locale=de "
+                "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
+                "--unpack-distdir='$(L10N_STAGE)/$(MOZ_PKG_DIR)' "
+                "--en-us-package='$(foreach AB_CD,en-US,$(ABS_DIST)/$(PACKAGE))' "
+                "--stagedist='$(STAGEDIST)' "
+                "--xpi-stage='$(ABS_DIST)/xpi-stage/locale-de' "
+                "--pkg-dir='$(MOZ_PKG_DIR)' --pkg-format=$(MOZ_PKG_FORMAT) "
+                "--pkg-filename='$(PACKAGE)' --tar=$(TAR) --output='$(ZIP_OUT)' "
+                "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
+                "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
+                "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "
+                "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
+                "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
+                "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
+                "$(if $(MOZ_PACKAGER_MINIFY),--minify) $(MOZ_PACKAGE_EXTRA_ARGS))",
+                "installers-de: langpack-de repackage-zip-de",
+                ".PHONY: de.l10n-listing merge-de l10n-de langpack-de "
+                "repackage-zip-de installers-de",
+                "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/de.merge.stamp.pp "
+                "$(MDDEPDIR)/de.stage.stamp.pp",
+            ],
+        )
+
+    def test_locale_repacks_windows(self):
+        env = self._get_environment("locale-repacks", substs={"OS_ARCH": "WINNT"})
+        env = self._consume("locale-repacks", RecursiveMakeBackend, env=env)
+        lines = self._locale_repack_lines(env)
+
+        self.assertEqual(
+            [l for l in lines if "installer" in l],
+            [
+                "de.l10n-listing.txt de.merge.stamp de.stage.stamp langpack-de "
+                "repackage-zip-de package-win32-installer-de installers-de: AB_CD = de",
+                "de.l10n-listing.txt de.merge.stamp de.stage.stamp langpack-de "
+                "repackage-zip-de package-win32-installer-de installers-de: "
+                "IS_LANGUAGE_REPACK = 1",
+                "\t$(call py_action,l10n_repackage de,--locale=de "
+                "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
+                "--unpack-distdir='$(L10N_STAGE)/$(MOZ_PKG_DIR)' "
+                "--en-us-package='$(foreach AB_CD,en-US,$(ABS_DIST)/$(PACKAGE))' "
+                "--stagedist='$(STAGEDIST)' "
+                "--xpi-stage='$(ABS_DIST)/xpi-stage/locale-de' "
+                "--pkg-dir='$(MOZ_PKG_DIR)' --pkg-format=$(MOZ_PKG_FORMAT) "
+                "--pkg-filename='$(PACKAGE)' --tar=$(TAR) --output='$(ZIP_OUT)' "
+                "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
+                "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
+                "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "
+                "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
+                "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
+                "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
+                "$(if $(MOZ_PACKAGER_MINIFY),--minify) $(MOZ_PACKAGE_EXTRA_ARGS))",
+                "package-win32-installer-de: repackage-zip-de",
+                "\t$(MAKE) -C ../installer/windows CONFIG_DIR=l10ngen/de "
+                "ZIP_IN='$(ZIP_OUT)' AB_CD=de installer",
+                "installers-de: langpack-de repackage-zip-de package-win32-installer-de",
+                ".PHONY: de.l10n-listing merge-de l10n-de langpack-de "
+                "repackage-zip-de package-win32-installer-de installers-de",
+            ],
+        )
+
     def test_variable_passthru(self):
         """Ensure variable passthru is written out correctly."""
         env = self._consume("variable_passthru", RecursiveMakeBackend)
