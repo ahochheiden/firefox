@@ -116,6 +116,13 @@ def add_preprocess_entry(
     )
 
 
+TARGET_ACTIONS = {
+    "buildsymbols": ("mozbuild.action.package_symbols",),
+    "uploadsymbols": ("mozbuild.action.package_symbols", "--upload"),
+    "package-generated-sources": ("mozbuild.action.package_generated_sources",),
+}
+
+
 def pattern_link_parts(source):
     """Split a wildcard source into the directory to search and the pattern.
 

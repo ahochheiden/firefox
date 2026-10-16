@@ -47,6 +47,7 @@ from rich.live import Live
 from rich.text import Text
 
 from ..backend import get_backend_class
+from ..backend.common import TARGET_ACTIONS
 from ..base import (
     MozbuildObject,
     build_environment,
@@ -2539,14 +2540,27 @@ class BuildDriver(MozbuildObject):
                     def run_step(step):
                         if step != "check":
                             emit(line_handler, f"BUILDSTATUS TIER_START {step}")
-                        step_status = run_make(
-                            step,
-                            *(["--keep-going"] if step == "check" else []),
-                            line_handler=prefixed(step, line_handler),
-                            stderr_line_handler=prefixed(step, stderr_line_handler)
+                        handlers = {
+                            "line_handler": prefixed(step, line_handler),
+                            "stderr_line_handler": prefixed(step, stderr_line_handler)
                             if stderr_line_handler
                             else None,
-                        )
+                        }
+                        if action := TARGET_ACTIONS.get(step):
+                            step_status = self.run_process(
+                                [self.substs["PYTHON3"], "-m", *action],
+                                cwd=self.topobjdir,
+                                append_env=append_env,
+                                ensure_exit_code=False,
+                                ignore_children=True,
+                                **handlers,
+                            )
+                        else:
+                            step_status = run_make(
+                                step,
+                                *(["--keep-going"] if step == "check" else []),
+                                **handlers,
+                            )
                         if not step_status and step != "check":
                             emit(line_handler, f"BUILDSTATUS TIER_FINISH {step}")
                         return step_status

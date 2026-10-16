@@ -1197,6 +1197,30 @@ class TestRecursiveMakeBackend(BackendTester):
             m2 = InstallManifest(path=full)
             self.assertEqual(m, m2)
 
+    def _target_action_rules(self, env):
+        with open(mozpath.join(env.topobjdir, "root-deps.mk")) as fh:
+            lines = fh.read().splitlines()
+        start = next(
+            i
+            for i, l in enumerate(lines)
+            if l.startswith(".PHONY:") and "uploadsymbols" in l
+        )
+        return lines[start:]
+
+    def test_target_actions(self):
+        env = self._consume("stub0", RecursiveMakeBackend)
+
+        self.assertEqual(
+            self._target_action_rules(env),
+            [
+                ".PHONY: uploadsymbols package-generated-sources",
+                "uploadsymbols:",
+                "\t$(call py_action,package_symbols,--upload)",
+                "package-generated-sources:",
+                "\t$(call py_action,package_generated_sources,)",
+            ],
+        )
+
     def test_ipdl_sources(self):
         """Test that PREPROCESSED_IPDL_SOURCES and IPDL_SOURCES are written to
         ipdlsrcs.mk correctly."""
