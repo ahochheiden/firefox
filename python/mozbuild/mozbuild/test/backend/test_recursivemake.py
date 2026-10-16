@@ -355,7 +355,7 @@ class TestRecursiveMakeBackend(BackendTester):
 
     def test_locale_repacks(self):
         env = self._consume("locale-repacks", RecursiveMakeBackend)
-        targets = "de.l10n-listing.txt de.merge.stamp de.stage.stamp langpack-de repackage-zip-de installers-de"
+        targets = "de.l10n-listing.txt de.merge.stamp de.stage.stamp chrome-de langpack-de repackage-zip-de installers-de"
         self.assertEqual(
             self._locale_repack_lines(env),
             [
@@ -381,6 +381,11 @@ class TestRecursiveMakeBackend(BackendTester):
                 "\t@$(TOUCH) $@",
                 "merge-de: de.merge.stamp",
                 "l10n-de: de.stage.stamp",
+                "chrome-de: de.merge.stamp",
+                "\t$(call py_action,l10n_stage de,--locale=de "
+                "--manifest=$(DEPTH)/l10n-manifest.json "
+                "--merge-tree=$(BASE_MERGE)/de --dest=$(DIST)/bin "
+                "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
                 "langpack-de: de.stage.stamp",
                 "\t$(NSINSTALL) -D $(DIST)/$(PKG_LANGPACK_PATH)",
                 "\t$(call py_action,package_langpack de,--locale=de "
@@ -408,8 +413,34 @@ class TestRecursiveMakeBackend(BackendTester):
                 "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
                 "$(if $(MOZ_PACKAGER_MINIFY),--minify) $(MOZ_PACKAGE_EXTRA_ARGS))",
                 "installers-de: langpack-de repackage-zip-de",
-                ".PHONY: de.l10n-listing merge-de l10n-de langpack-de "
+                ".PHONY: de.l10n-listing merge-de l10n-de chrome-de langpack-de "
                 "repackage-zip-de installers-de",
+                "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/de.merge.stamp.pp "
+                "$(MDDEPDIR)/de.stage.stamp.pp",
+            ],
+        )
+
+    def test_locale_repacks_android(self):
+        env = self._get_environment(
+            "locale-repacks", substs={"MOZ_WIDGET_TOOLKIT": "android"}
+        )
+        env = self._consume("locale-repacks", RecursiveMakeBackend, env=env)
+        lines = self._locale_repack_lines(env)
+
+        self.assertEqual(
+            [l for l in lines if not l.startswith("\t")],
+            [
+                "de.l10n-listing.txt de.merge.stamp de.stage.stamp chrome-de: AB_CD = de",
+                "de.l10n-listing.txt de.merge.stamp de.stage.stamp chrome-de: "
+                "IS_LANGUAGE_REPACK = 1",
+                "de.l10n-listing:",
+                "de.l10n-listing.txt: de.l10n-listing ;",
+                "de.merge.stamp: de.l10n-listing.txt",
+                "de.stage.stamp: de.merge.stamp $(DEPTH)/l10n-manifest.json",
+                "merge-de: de.merge.stamp",
+                "l10n-de: de.stage.stamp",
+                "chrome-de: de.merge.stamp",
+                ".PHONY: de.l10n-listing merge-de l10n-de chrome-de",
                 "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/de.merge.stamp.pp "
                 "$(MDDEPDIR)/de.stage.stamp.pp",
             ],
@@ -423,11 +454,12 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(
             [l for l in lines if "installer" in l],
             [
-                "de.l10n-listing.txt de.merge.stamp de.stage.stamp langpack-de "
-                "repackage-zip-de package-win32-installer-de installers-de: AB_CD = de",
-                "de.l10n-listing.txt de.merge.stamp de.stage.stamp langpack-de "
-                "repackage-zip-de package-win32-installer-de installers-de: "
-                "IS_LANGUAGE_REPACK = 1",
+                "de.l10n-listing.txt de.merge.stamp de.stage.stamp chrome-de "
+                "langpack-de repackage-zip-de package-win32-installer-de "
+                "installers-de: AB_CD = de",
+                "de.l10n-listing.txt de.merge.stamp de.stage.stamp chrome-de "
+                "langpack-de repackage-zip-de package-win32-installer-de "
+                "installers-de: IS_LANGUAGE_REPACK = 1",
                 "\t$(call py_action,l10n_repackage de,--locale=de "
                 "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
                 "--unpack-distdir='$(L10N_STAGE)/$(MOZ_PKG_DIR)' "
@@ -447,7 +479,7 @@ class TestRecursiveMakeBackend(BackendTester):
                 "\t$(MAKE) -C ../installer/windows CONFIG_DIR=l10ngen/de "
                 "ZIP_IN='$(ZIP_OUT)' AB_CD=de installer",
                 "installers-de: langpack-de repackage-zip-de package-win32-installer-de",
-                ".PHONY: de.l10n-listing merge-de l10n-de langpack-de "
+                ".PHONY: de.l10n-listing merge-de l10n-de chrome-de langpack-de "
                 "repackage-zip-de package-win32-installer-de installers-de",
             ],
         )

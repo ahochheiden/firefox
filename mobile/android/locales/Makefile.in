@@ -12,19 +12,3 @@ DIST_SUBDIRS = $(DIST_SUBDIR)
 MOZ_LANGPACK_EID = langpack-$(AB_CD)@$(MOZ_LANGPACK_EID_HOST)
 
 include $(topsrcdir)/toolkit/locales/l10n.mk
-
-# merge if we're not en-US, using conditional function as we need
-# the current value of AB_CD
-l10n-%: AB_CD=$*
-l10n-%:
-	$(if $(filter en-US,$(AB_CD)),, $(MAKE) merge-$*)
-	$(call py_action,l10n_stage,--locale=$* --manifest=$(DEPTH)/l10n-manifest.json --merge-tree=$(BASE_MERGE)/$* --dest=$(DIST)/xpi-stage/locale-$* --topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH))
-
-# Tailored target to just add the chrome processing for multi-locale builds
-# merge if we're not en-US, using conditional function as we need
-# the current value of AB_CD
-chrome-%: AB_CD=$*
-chrome-%: IS_LANGUAGE_REPACK=1
-chrome-%:
-	$(if $(filter en-US,$(AB_CD)),, $(MAKE) merge-$*)
-	$(call py_action,l10n_stage,--locale=$* --manifest=$(DEPTH)/l10n-manifest.json --merge-tree=$(BASE_MERGE)/$* --dest=$(DIST)/bin --topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)
