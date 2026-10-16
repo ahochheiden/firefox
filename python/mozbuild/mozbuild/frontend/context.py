@@ -1896,8 +1896,9 @@ VARIABLES = {
         str,
         """The `l10n.toml` whose `locales` this directory repacks.
 
-        Each listed locale other than `en-US` gets `merge-<locale>`, `l10n-<locale>`,
-        `langpack-<locale>` and `installers-<locale>` targets.
+        Each listed locale other than `en-US` gets `merge-<locale>`, `l10n-<locale>`
+        and `chrome-<locale>` targets, plus `langpack-<locale>` and
+        `installers-<locale>` targets outside Android.
         """,
     ),
     "WINCONSOLE": (

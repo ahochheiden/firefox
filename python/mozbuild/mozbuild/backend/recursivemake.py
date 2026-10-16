@@ -1713,12 +1713,13 @@ class RecursiveMakeBackend(MakeBackend):
         listing = f"{scan}.txt"
         merge = f"{locale}.merge.stamp"
         stage = f"{locale}.stage.stamp"
-        installers = [f"langpack-{locale}", f"repackage-zip-{locale}"]
-        targets = [listing, merge, stage, *installers]
-        if obj.config.substs.get("OS_ARCH") == "WINNT":
-            installers.append(f"package-win32-installer-{locale}")
-            targets.append(installers[-1])
-        targets.append(f"installers-{locale}")
+        installers = []
+        if obj.config.substs.get("MOZ_WIDGET_TOOLKIT") != "android":
+            installers = [f"langpack-{locale}", f"repackage-zip-{locale}"]
+            if obj.config.substs.get("OS_ARCH") == "WINNT":
+                installers.append(f"package-win32-installer-{locale}")
+            installers.append(f"installers-{locale}")
+        targets = [listing, merge, stage, f"chrome-{locale}", *installers]
 
         mk = Makefile()
         mk.add_statement(f"{' '.join(targets)}: AB_CD = {locale}")
@@ -1748,6 +1749,28 @@ class RecursiveMakeBackend(MakeBackend):
         ])
         mk.create_rule([f"merge-{locale}"]).add_dependencies([merge])
         mk.create_rule([f"l10n-{locale}"]).add_dependencies([stage])
+        # Tailored target to just add the chrome processing for multi-locale builds
+        mk.create_rule([f"chrome-{locale}"]).add_dependencies([merge]).add_commands([
+            f"$(call py_action,l10n_stage {locale},--locale={locale} "
+            "--manifest=$(DEPTH)/l10n-manifest.json "
+            f"--merge-tree=$(BASE_MERGE)/{locale} --dest=$(DIST)/bin "
+            "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
+        ])
+        if installers:
+            self._add_locale_installer_rules(mk, locale, stage, installers)
+        mk.create_rule([".PHONY"]).add_dependencies([
+            scan,
+            f"merge-{locale}",
+            f"l10n-{locale}",
+            f"chrome-{locale}",
+            *installers,
+        ])
+        mk.add_statement(
+            f"EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/{merge}.pp $(MDDEPDIR)/{stage}.pp"
+        )
+        mk.dump(backend_file, removal_guard=False)
+
+    def _add_locale_installer_rules(self, mk, locale, stage, installers):
         mk.create_rule([f"langpack-{locale}"]).add_dependencies([stage]).add_commands([
             "$(NSINSTALL) -D $(DIST)/$(PKG_LANGPACK_PATH)",
             f"$(call py_action,package_langpack {locale},--locale={locale} "
@@ -1777,7 +1800,7 @@ class RecursiveMakeBackend(MakeBackend):
             "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
             "$(if $(MOZ_PACKAGER_MINIFY),--minify) $(MOZ_PACKAGE_EXTRA_ARGS))",
         ])
-        if obj.config.substs.get("OS_ARCH") == "WINNT":
+        if f"package-win32-installer-{locale}" in installers:
             mk.create_rule([f"package-win32-installer-{locale}"]).add_dependencies([
                 f"repackage-zip-{locale}"
             ]).add_commands([
@@ -1787,18 +1810,10 @@ class RecursiveMakeBackend(MakeBackend):
         # This is a generic target that will make a langpack, repack ZIP (+tarball)
         # builds, and repack an installer if applicable. It is called from the
         # tinderbox scripts. Alter it with caution.
-        mk.create_rule([f"installers-{locale}"]).add_dependencies(installers)
-        mk.create_rule([".PHONY"]).add_dependencies([
-            scan,
-            f"merge-{locale}",
-            f"l10n-{locale}",
-            *installers,
-            f"installers-{locale}",
-        ])
-        mk.add_statement(
-            f"EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/{merge}.pp $(MDDEPDIR)/{stage}.pp"
+        aggregate = f"installers-{locale}"
+        mk.create_rule([aggregate]).add_dependencies(
+            t for t in installers if t != aggregate
         )
-        mk.dump(backend_file, removal_guard=False)
 
     def _process_test_manifest(self, obj, backend_file):
         # Much of the logic in this function could be moved to CommonBackend.
