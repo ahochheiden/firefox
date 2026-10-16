@@ -6,3 +6,5 @@ with Files("**"):
     BUG_COMPONENT = ("GeckoView", "General")
 
 JAR_MANIFESTS += ["jar.mn"]
+
+L10N_REPACK_CONFIG = "l10n.toml"

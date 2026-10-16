@@ -173,9 +173,11 @@ def locale_repack_description(obj):
     """The ``LocaleRepackDescription`` of the ``LocaleRepack`` ``obj``."""
     substs = obj.config.substs
     locale = obj.locale
-    packaging = ("langpack", "repackage-zip")
-    if substs.get("OS_ARCH") == "WINNT":
-        packaging += ("package-win32-installer",)
+    packaging = ()
+    if substs.get("MOZ_WIDGET_TOOLKIT") != "android":
+        packaging = ("langpack", "repackage-zip")
+        if substs.get("OS_ARCH") == "WINNT":
+            packaging += ("package-win32-installer",)
     return LocaleRepackDescription(
         locale=locale,
         config=mozpath.relpath(obj.l10n_toml.full_path, obj.topsrcdir),
