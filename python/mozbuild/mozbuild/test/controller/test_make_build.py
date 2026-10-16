@@ -199,6 +199,37 @@ class TestMakeBuild(unittest.TestCase):
             ],
         )
 
+    def test_make_build_automation_step_actions(self):
+        status, calls, _ = self._run(
+            environ={"MOZ_AUTOMATION": "1"},
+            append_env={
+                "MOZ_AUTOMATION_BUILD_SYMBOLS": "1",
+                "MOZ_AUTOMATION_UPLOAD_SYMBOLS": "1",
+            },
+            substs={"COMPILE_ENVIRONMENT": True, "PYTHON3": "python3"},
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            calls,
+            [
+                ("make", "--output-sync=line"),
+                "BUILDSTATUS TIERS buildsymbols uploadsymbols",
+                "BUILDSTATUS TIER_START buildsymbols",
+                ("python3", "-m", "mozbuild.action.package_symbols"),
+                "BUILDSTATUS TIER_FINISH buildsymbols",
+                "BUILDSTATUS TIER_START uploadsymbols",
+                ("python3", "-m", "mozbuild.action.package_symbols", "--upload"),
+                "BUILDSTATUS TIER_FINISH uploadsymbols",
+            ],
+        )
+        self.assertEqual(
+            [
+                (call.kwargs["cwd"], call.kwargs["ignore_children"])
+                for call in self.driver.run_process.call_args_list
+            ],
+            [(self._tmp.name, True), (self._tmp.name, True)],
+        )
+
     def test_make_build_automation_step_failure(self):
         status, calls, _ = self._run(
             environ={"MOZ_AUTOMATION": "1"},

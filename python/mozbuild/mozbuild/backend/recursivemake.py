@@ -1091,6 +1091,16 @@ class RecursiveMakeBackend(MakeBackend):
             rule = root_deps_mk.create_rule([f"install-{underscored}"])
             rule.add_dependencies([f"install-{manifest}"])
 
+        from mozbuild.controller.building import AUTOMATION_STEP_ACTIONS
+
+        targets = ("uploadsymbols", "package-generated-sources")
+        root_deps_mk.create_rule([".PHONY"]).add_dependencies(targets)
+        for target in targets:
+            module, *args = AUTOMATION_STEP_ACTIONS[target]
+            root_deps_mk.create_rule([target]).add_commands([
+                f"$(call py_action,{module.rpartition('.')[2]},{' '.join(args)})"
+            ])
+
         root_mk.add_statement("include root-deps.mk")
 
         with self._write_file(
