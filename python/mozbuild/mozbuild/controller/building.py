@@ -2319,20 +2319,6 @@ class BuildDriver(MozbuildObject):
             )
             mozconfig_make_lines.append("export FOUND_MOZCONFIG")
 
-        # The .mozconfig.mk file only contains exported variables and lines with
-        # UPLOAD_EXTRA_FILES.
-        mozconfig_filtered_lines = [
-            line
-            for line in mozconfig_make_lines
-            # Bug 1418122 investigate why UPLOAD_EXTRA_FILES is special and
-            # remove it.
-            if line.startswith("export ") or "UPLOAD_EXTRA_FILES" in line
-        ]
-
-        mozconfig_mk = mozpath.join(self.topobjdir, ".mozconfig.mk")
-        with FileAvoidWrite(mozconfig_mk) as fh:
-            fh.write("\n".join(mozconfig_filtered_lines))
-
         # Copy the original mozconfig to the objdir.
         mozconfig_objdir = mozpath.join(self.topobjdir, ".mozconfig")
         if mozconfig["path"]:
