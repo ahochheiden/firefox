@@ -10,6 +10,8 @@ def androidJarFile = file(providers.gradleProperty("androidJar").get())
 def aidlTool = providers.gradleProperty("aidl").get()
 def classListFiles = providers.gradleProperty("classLists").get().split(File.pathSeparator).collect { file(it) }
 def generatedDir = file(providers.gradleProperty("outputDir").get())
+def headersDir = file(providers.gradleProperty("headersDir").get())
+def stampFile = file(providers.gradleProperty("stamp").get())
 def geckoviewSources = file("../../geckoview/src/main")
 
 layout.buildDirectory = file(providers.gradleProperty("workDir").get())
@@ -98,17 +100,19 @@ abstract class JniWrapperArguments implements CommandLineArgumentProvider {
     @OutputDirectory
     abstract DirectoryProperty getOutputDir()
 
+    @OutputDirectory
+    abstract DirectoryProperty getHeadersDir()
+
     @OutputFile
     abstract RegularFileProperty getStamp()
 
     @Override
     Iterable<String> asArguments() {
-        def out = outputDir.get().asFile.path
         return [
             "--android-jar", androidJar.get().asFile.path,
             "--source-path", [javaSources.get().asFile.path, aidlSources.get().asFile.path].join(File.pathSeparator),
-            "--sources", out,
-            "--headers", out,
+            "--sources", outputDir.get().asFile.path,
+            "--headers", headersDir.get().asFile.path,
             "--classes", stamp.get().asFile.path,
             "--roots", roots.get().asFile.path,
         ]
@@ -166,7 +170,8 @@ def generateJniWrappers = tasks.register("generateJniWrappers", JavaExec) {
     arguments.aidlSources = aidl.flatMap { it.outputDir }
     arguments.roots = jniRoots.flatMap { it.output }
     arguments.outputDir = new File(generatedDir, "GeneratedJNI")
-    arguments.stamp = layout.buildDirectory.file("jni.stamp")
+    arguments.headersDir = headersDir
+    arguments.stamp = stampFile
     argumentProviders.add(arguments)
 }
 

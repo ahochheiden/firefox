@@ -686,6 +686,22 @@ class TestEmitterBasic(unittest.TestCase):
             flags.flags["LOCAL_INCLUDES"], ["-I%s/subdir" % reader.config.topsrcdir]
         )
 
+    def test_includes_in_flags_android_jni(self):
+        reader = self.reader(
+            "compile-includes",
+            extra_substs={
+                "ANDROID_JNI_INCLUDE_DIR": "/objdir/widget/android/jni-include"
+            },
+        )
+        defines, sources, ldflags, lib, flags = self.read_topsrcdir(reader)
+        self.assertEqual(
+            flags.flags["EXTRA_INCLUDES"],
+            [
+                f"-I{reader.config.topobjdir}/dist/include",
+                "-I/objdir/widget/android/jni-include",
+            ],
+        )
+
     def test_allow_compiler_warnings(self):
         reader = self.reader(
             "allow-compiler-warnings", extra_substs={"WARNINGS_AS_ERRORS": "-Werror"}

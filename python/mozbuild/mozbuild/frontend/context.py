@@ -633,7 +633,7 @@ class CompileFlags(TargetCompileFlags):
             ("LOCAL_INCLUDES", None, ("CXXFLAGS", "CFLAGS", *rc)),
             (
                 "EXTRA_INCLUDES",
-                ["-I%s/dist/include" % context.config.topobjdir],
+                self._extra_includes(),
                 ("CXXFLAGS", "CFLAGS", *rc),
             ),
             (
@@ -763,6 +763,13 @@ class CompileFlags(TargetCompileFlags):
         )
 
         TargetCompileFlags.__init__(self, context)
+
+    def _extra_includes(self):
+        config = self._context.config
+        includes = [f"-I{config.topobjdir}/dist/include"]
+        if jni_include_dir := config.substs.get("ANDROID_JNI_INCLUDE_DIR"):
+            includes.append(f"-I{jni_include_dir}")
+        return includes
 
     def _pgo_defines(self):
         if self._context.config.substs.get("MOZ_PROFILE_GENERATE"):

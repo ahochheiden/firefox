@@ -326,9 +326,17 @@ def android_system_headers(host, ndk):
 set_config("ANDROID_SYSTEM_HEADERS", android_system_headers)
 
 
-@depends(android_toolchain_flags)
-def bindgen_cflags_android(toolchain_flags):
-    return toolchain_flags
+@depends(build_environment)
+def android_jni_include_dir(build_env):
+    return f"{build_env.topobjdir}/widget/android/jni-include"
+
+
+set_config("ANDROID_JNI_INCLUDE_DIR", android_jni_include_dir)
+
+
+@depends(android_toolchain_flags, android_jni_include_dir)
+def bindgen_cflags_android(toolchain_flags, jni_include_dir):
+    return toolchain_flags + [f"-I{jni_include_dir}"]
 
 
 @depends("--with-android-googlevr-sdk", target)
