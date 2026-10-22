@@ -17,6 +17,7 @@ def geckoviewSources = file("../../geckoview/src/main")
 layout.buildDirectory = file(providers.gradleProperty("workDir").get())
 
 sourceSets.main.java.srcDirs = ["../src/main/java"]
+sourceSets.test.java.srcDirs = ["../src/test/java"]
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = "UTF-8"
@@ -187,6 +188,17 @@ def generateSdkBindings = tasks.register("generateSdkBindings", JavaExec) {
     argumentProviders.add(arguments)
 }
 
+def selfTest = tasks.register("selfTest", JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = "org.mozilla.gecko.annotationProcessors.SelfTest"
+    def apiVersions = new File(androidJarFile.parentFile, "data/api-versions.xml")
+    args androidJarFile.path, apiVersions.path
+    inputs.files(androidJarFile, apiVersions)
+    def stamp = layout.buildDirectory.file("selftest.stamp")
+    outputs.file(stamp)
+    doLast { stamp.get().asFile.text = "" }
+}
+
 tasks.register("generateBindings") {
-    dependsOn generateJniWrappers, generateSdkBindings
+    dependsOn selfTest, generateJniWrappers, generateSdkBindings
 }
