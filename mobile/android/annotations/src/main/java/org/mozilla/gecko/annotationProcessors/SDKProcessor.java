@@ -325,12 +325,11 @@ public class SDKProcessor {
   }
 
   private static int getAPIVersion(JType cls, JMember m) {
+    final String owner = cls.getName().replace('.', '/');
     if (m.getKind() == JMember.Kind.FIELD) {
-      return sApiLookup.getFieldVersion(
-          Utils.getClassDescriptor(m.getDeclaringClass()), m.getName());
+      return sApiLookup.getFieldVersion(owner, m.getName());
     }
-    return sApiLookup.getMethodVersion(
-        cls.getName().replace('.', '/'), Utils.getMemberName(m), Utils.getSignature(m));
+    return sApiLookup.getMethodVersion(owner, Utils.getMemberName(m), Utils.getSignature(m));
   }
 
   private static String describeParameters(JMember m) {
