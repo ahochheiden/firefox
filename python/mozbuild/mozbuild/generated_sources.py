@@ -43,6 +43,7 @@ def get_generated_sources():
     gen_sources = os.path.join(buildconfig.topobjdir, "generated-sources.json")
     with open(gen_sources) as f:
         data = json.load(f)
+    declared = set(data["sources"])
     for f in data["sources"]:
         # Exclute symverscript
         if mozpath.basename(f) != "symverscript":
@@ -72,6 +73,14 @@ def get_generated_sources():
             raise Exception(
                 "No AIDL-generated files are found. Maybe the output directory has changed?"
             )
+        for base, pattern in (
+            ("widget/android/jni-include", "**/*.h"),
+            ("widget/android/GeneratedJNI", "*Wrappers.cpp"),
+        ):
+            finder = FileFinder(mozpath.join(buildconfig.topobjdir, base))
+            for p, f in finder.find(pattern):
+                if (path := mozpath.join(base, p)) not in declared:
+                    yield path, f
 
 
 def get_s3_region_and_bucket():
