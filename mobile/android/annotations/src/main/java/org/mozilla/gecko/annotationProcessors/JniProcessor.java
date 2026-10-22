@@ -26,7 +26,6 @@ import javax.tools.Diagnostic;
 import org.mozilla.gecko.annotationProcessors.classloader.ClassWithOptions;
 import org.mozilla.gecko.annotationProcessors.model.JMember;
 import org.mozilla.gecko.annotationProcessors.model.JType;
-import org.mozilla.gecko.annotationProcessors.model.JavacType;
 import org.mozilla.gecko.annotationProcessors.utils.GeneratableElementIterator;
 
 @SupportedAnnotationTypes("*")
@@ -62,7 +61,8 @@ public class JniProcessor extends AbstractProcessor {
         if (type.getNestingKind() != NestingKind.TOP_LEVEL) {
           continue;
         }
-        final JavacType jtype = JavacType.of(processingEnv, type);
+        final JType jtype =
+            JType.of(processingEnv.getElementUtils(), processingEnv.getTypeUtils(), type);
         final ClassWithOptions annotatedClass =
             new ClassWithOptions(jtype, jtype.getSimpleName(), jtype.getBuildFlag());
         if (!annotatedClass.hasGenerated()) {

@@ -12,7 +12,6 @@ import org.mozilla.gecko.annotationProcessors.classloader.AnnotatableEntity;
 import org.mozilla.gecko.annotationProcessors.classloader.ClassWithOptions;
 import org.mozilla.gecko.annotationProcessors.model.JMember;
 import org.mozilla.gecko.annotationProcessors.model.JType;
-import org.mozilla.gecko.annotationProcessors.model.VoidType;
 import org.mozilla.gecko.annotationProcessors.utils.Utils;
 
 /** Code generator for JNI bindings from annotated classes. */
@@ -429,10 +428,6 @@ public class CodeGenerator {
   public void generateMethod(AnnotatableEntity annotatedMethod) {
     // Unpack the tuple and extract some useful fields from the Method..
     final JMember method = annotatedMethod.getMember();
-    if (method.isSynthetic()) {
-      return;
-    }
-
     final AnnotationInfo info = annotatedMethod.mAnnotationInfo;
     final String uniqueName = getUniqueMethodName(info.wrapperName);
     final List<JType> argTypes = method.getParameterTypes();
@@ -602,9 +597,7 @@ public class CodeGenerator {
     final JType type = field.getType();
 
     // Handle various cases where we don't care about the field.
-    if (field.isSynthetic()
-        || field.getName().equals("$VALUES")
-        || field.getName().equals("CREATOR")) {
+    if (field.getName().equals("CREATOR")) {
       return;
     }
 
@@ -694,7 +687,7 @@ public class CodeGenerator {
 
     header.append(
         "    "
-            + generateDeclaration(info.wrapperName, setterArgs, VoidType.INSTANCE, info, isStatic)
+            + generateDeclaration(info.wrapperName, setterArgs, cls.voidType(), info, isStatic)
             + "\n"
             + "\n");
 
@@ -705,7 +698,7 @@ public class CodeGenerator {
                     + ">::Set",
                 info.wrapperName,
                 setterArgs,
-                VoidType.INSTANCE,
+                cls.voidType(),
                 info,
                 isStatic)
             + "\n"
@@ -720,10 +713,6 @@ public class CodeGenerator {
   public void generateConstructor(AnnotatableEntity annotatedConstructor) {
     // Unpack the tuple and extract some useful fields from the Method..
     final JMember method = annotatedConstructor.getMember();
-    if (method.isSynthetic()) {
-      return;
-    }
-
     final AnnotationInfo info = annotatedConstructor.mAnnotationInfo;
     final String wrapperName = info.wrapperName.equals("<init>") ? "New" : info.wrapperName;
     final String uniqueName = getUniqueMethodName(wrapperName);

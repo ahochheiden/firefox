@@ -4,27 +4,29 @@
 
 package org.mozilla.gecko.annotationProcessors;
 
+import com.sun.source.util.JavacTask;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Member;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.net.URL;
-import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
+import javax.tools.JavaCompiler;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
 import org.mozilla.gecko.annotationProcessors.classloader.AnnotatableEntity;
 import org.mozilla.gecko.annotationProcessors.classloader.ClassWithOptions;
-import org.mozilla.gecko.annotationProcessors.model.ReflectMember;
-import org.mozilla.gecko.annotationProcessors.model.ReflectType;
+import org.mozilla.gecko.annotationProcessors.model.JMember;
+import org.mozilla.gecko.annotationProcessors.model.JType;
 import org.mozilla.gecko.annotationProcessors.utils.Utils;
 
 /**
@@ -89,6 +91,8 @@ public class SDKProcessor {
 
   private static ApiVersions sApiLookup;
   private static int sMaxSdkVersion;
+  private static Elements sElements;
+  private static Types sTypes;
 
   private static class ParseException extends Exception {
     private static final long serialVersionUID = 1L;
@@ -106,7 +110,7 @@ public class SDKProcessor {
     // Default set of annotation values to use.
     private final String mDefaultAnnotation;
     // List of nested classes to forward declare.
-    private final ArrayList<Class<?>> mNestedClasses;
+    private final ArrayList<JType> mNestedClasses;
 
     public ClassInfo(final String text) {
       final String[] mapping = text.split("=", 2);
@@ -130,29 +134,27 @@ public class SDKProcessor {
       mAnnotations.put(prop, mapping[1].trim());
     }
 
-    public AnnotationInfo getAnnotationInfo(final Member member) throws ParseException {
-      String stubName = Utils.getNativeName(ReflectMember.of(member));
+    public AnnotationInfo getAnnotationInfo(final JMember member) throws ParseException {
+      String stubName = Utils.getNativeName(member);
       AnnotationInfo.ExceptionMode mode = AnnotationInfo.ExceptionMode.ABORT;
       AnnotationInfo.CallingThread thread = AnnotationInfo.CallingThread.ANY;
       AnnotationInfo.DispatchTarget target = AnnotationInfo.DispatchTarget.CURRENT;
       boolean noLiteral = false;
       boolean isGeneric = false;
 
-      final String name = Utils.getMemberName(ReflectMember.of(member));
+      final String name = Utils.getMemberName(member);
       String annotation =
           mAnnotations.get(
               name
-                  + (member instanceof Field ? ":" : "")
-                  + Utils.getSignature(ReflectMember.of(member)));
+                  + (member.getKind() == JMember.Kind.FIELD ? ":" : "")
+                  + Utils.getSignature(member));
       if (annotation == null) {
         // Match name without signature
         annotation = mAnnotations.get(name);
       }
       if (annotation == null) {
         // Match <constructor>, <field>, <method>
-        annotation =
-            mAnnotations.get(
-                "<" + member.getClass().getSimpleName().toLowerCase(Locale.ROOT) + '>');
+        annotation = mAnnotations.get("<" + member.getKind().name().toLowerCase(Locale.ROOT) + '>');
         isGeneric = true;
       }
       if (annotation == null) {
@@ -227,6 +229,21 @@ public class SDKProcessor {
 
     sApiLookup = new ApiVersions(new File(sdkJar.getParentFile(), "data/api-versions.xml"));
 
+    final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+    final StandardJavaFileManager fileManager =
+        compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8);
+    final JavacTask task =
+        (JavacTask)
+            compiler.getTask(
+                null,
+                fileManager,
+                null,
+                Arrays.asList("-proc:none", "-classpath", sdkJar.getPath()),
+                null,
+                null);
+    sElements = task.getElements();
+    sTypes = task.getTypes();
+
     for (int argIndex = 3; argIndex < args.length; argIndex += 2) {
       final String configFile = args[argIndex];
       final String generatedFilePrefix = args[argIndex + 1];
@@ -267,23 +284,13 @@ public class SDKProcessor {
               + "namespace sdk {\n"
               + "\n");
 
-      // Used to track the calls to the various class-specific initialisation functions.
-      ClassLoader loader = null;
-      try {
-        loader =
-            URLClassLoader.newInstance(
-                new URL[] {sdkJar.toURI().toURL()}, SDKProcessor.class.getClassLoader());
-      } catch (Exception e) {
-        throw new RuntimeException(e.toString());
-      }
-
       try {
         ClassInfo[] classes = getClassList(configFile);
-        classes = addNestedClassForwardDeclarations(classes, loader);
+        classes = addNestedClassForwardDeclarations(classes);
 
         for (final ClassInfo cls : classes) {
           System.out.println("Looking up: " + cls.name);
-          generateClass(Class.forName(cls.name, true, loader), cls, implementationFile, headerFile);
+          generateClass(lookupClass(cls.name), cls, implementationFile, headerFile);
         }
       } catch (final IllegalStateException | IOException | ParseException e) {
         System.err.println("***");
@@ -309,45 +316,62 @@ public class SDKProcessor {
     }
   }
 
-  private static int getAPIVersion(Class<?> cls, Member m) {
-    if (m instanceof Method || m instanceof Constructor) {
-      return sApiLookup.getMethodVersion(
-          cls.getName().replace('.', '/'),
-          Utils.getMemberName(ReflectMember.of(m)),
-          Utils.getSignature(ReflectMember.of(m)));
-    } else if (m instanceof Field) {
-      return sApiLookup.getFieldVersion(
-          Utils.getClassDescriptor(ReflectType.of(m.getDeclaringClass())), m.getName());
-    } else {
-      throw new IllegalArgumentException("expected member to be Method, Constructor, or Field");
+  private static JType lookupClass(String binaryName) {
+    final TypeElement element = sElements.getTypeElement(binaryName.replace('$', '.'));
+    if (element == null) {
+      throw new IllegalStateException("Class not found: " + binaryName);
     }
+    return JType.of(sElements, sTypes, element);
   }
 
-  private static Member[] sortAndFilterMembers(Class<?> cls, Member[] members) {
-    Arrays.sort(
-        members,
-        new Comparator<Member>() {
-          @Override
-          public int compare(Member a, Member b) {
-            int result = a.getName().compareTo(b.getName());
-            if (result == 0) {
-              if (a instanceof Constructor && b instanceof Constructor) {
-                String sa = Arrays.toString(((Constructor) a).getParameterTypes());
-                String sb = Arrays.toString(((Constructor) b).getParameterTypes());
-                result = sa.compareTo(sb);
-              } else if (a instanceof Method && b instanceof Method) {
-                String sa = Arrays.toString(((Method) a).getParameterTypes());
-                String sb = Arrays.toString(((Method) b).getParameterTypes());
-                result = sa.compareTo(sb);
-              }
-            }
-            return result;
+  private static int getAPIVersion(JType cls, JMember m) {
+    if (m.getKind() == JMember.Kind.FIELD) {
+      return sApiLookup.getFieldVersion(
+          Utils.getClassDescriptor(m.getDeclaringClass()), m.getName());
+    }
+    return sApiLookup.getMethodVersion(
+        cls.getName().replace('.', '/'), Utils.getMemberName(m), Utils.getSignature(m));
+  }
+
+  private static String describeParameters(JMember m) {
+    return m.getParameterTypes().stream()
+        .map(
+            t ->
+                t.isPrimitive()
+                    ? t.getName()
+                    : (t.isInterface() ? "interface " : "class ") + t.getName())
+        .collect(Collectors.joining(", ", "[", "]"));
+  }
+
+  private static JType findPublicField(JType cls, String name) {
+    for (JMember f : cls.getDeclaredMembers()) {
+      if (f.getKind() == JMember.Kind.FIELD && f.isPublic() && f.getName().equals(name)) {
+        return cls;
+      }
+    }
+    for (JType i : cls.getInterfaces()) {
+      final JType found = findPublicField(i, name);
+      if (found != null) {
+        return found;
+      }
+    }
+    final JType sup = cls.getSuperclass();
+    return sup == null ? null : findPublicField(sup, name);
+  }
+
+  private static List<JMember> sortAndFilterMembers(JType cls, List<JMember> members) {
+    members.sort(
+        (a, b) -> {
+          int result = a.getName().compareTo(b.getName());
+          if (result == 0 && a.getKind() == b.getKind() && a.getKind() != JMember.Kind.FIELD) {
+            result = describeParameters(a).compareTo(describeParameters(b));
           }
+          return result;
         });
 
-    ArrayList<Member> list = new ArrayList<>();
-    for (final Member m : members) {
-      if (m.getDeclaringClass() == Object.class) {
+    List<JMember> list = new ArrayList<>();
+    for (final JMember m : members) {
+      if (m.getDeclaringClass().is("java.lang.Object")) {
         // Skip methods from Object.
         continue;
       }
@@ -364,7 +388,7 @@ public class SDKProcessor {
             "Skipping "
                 + m.getDeclaringClass().getName()
                 + "."
-                + Utils.getMemberName(ReflectMember.of(m))
+                + Utils.getMemberName(m)
                 + ", version "
                 + version
                 + " > "
@@ -375,30 +399,25 @@ public class SDKProcessor {
       // Sometimes (e.g. KeyEvent) a field can appear in both a class and a superclass. In
       // that case we want to filter out the version that appears in the superclass, or
       // we'll have bindings with duplicate names.
-      try {
-        if (m instanceof Field && !m.equals(cls.getField(m.getName()))) {
-          // m is a field in a superclass that has been hidden by
-          // a field with the same name in a subclass.
-          System.out.println(
-              "Skipping "
-                  + Utils.getMemberName(ReflectMember.of(m))
-                  + " from "
-                  + m.getDeclaringClass().getName());
-          continue;
-        }
-      } catch (final NoSuchFieldException e) {
+      if (m.getKind() == JMember.Kind.FIELD
+          && !m.getDeclaringClass().equals(findPublicField(cls, m.getName()))) {
+        // m is a field in a superclass that has been hidden by
+        // a field with the same name in a subclass.
+        System.out.println(
+            "Skipping " + Utils.getMemberName(m) + " from " + m.getDeclaringClass().getName());
+        continue;
       }
 
       list.add(m);
     }
 
-    return list.toArray(new Member[list.size()]);
+    return list;
   }
 
-  private static void generateMembers(CodeGenerator generator, ClassInfo clsInfo, Member[] members)
-      throws ParseException {
-    for (Member m : members) {
-      if (!Modifier.isPublic(m.getModifiers())) {
+  private static void generateMembers(
+      CodeGenerator generator, ClassInfo clsInfo, List<JMember> members) throws ParseException {
+    for (JMember m : members) {
+      if (!m.isPublic()) {
         continue;
       }
 
@@ -408,53 +427,66 @@ public class SDKProcessor {
         // Skip this member.
         continue;
       }
-      final AnnotatableEntity entity = new AnnotatableEntity(ReflectMember.of(m), info);
+      final AnnotatableEntity entity = new AnnotatableEntity(m, info);
 
-      if (m instanceof Constructor) {
-        generator.generateConstructor(entity);
-      } else if (m instanceof Method) {
-        generator.generateMethod(entity);
-      } else if (m instanceof Field) {
-        generator.generateField(entity);
-      } else {
-        throw new IllegalArgumentException("expected member to be Constructor, Method, or Field");
+      switch (m.getKind()) {
+        case CONSTRUCTOR:
+          generator.generateConstructor(entity);
+          break;
+        case METHOD:
+          generator.generateMethod(entity);
+          break;
+        default:
+          generator.generateField(entity);
+          break;
       }
     }
   }
 
-  private static String getGeneratedName(Class<?> clazz) {
+  private static String getGeneratedName(JType clazz) {
     ArrayList<String> classes = new ArrayList<>();
     do {
       classes.add(clazz.getSimpleName());
-      clazz = clazz.getDeclaringClass();
+      clazz = clazz.getEnclosingClass();
     } while (clazz != null);
     Collections.reverse(classes);
     return String.join("::", classes);
   }
 
+  private static List<JMember> publicMembers(List<JMember> members, JMember.Kind kind) {
+    return members.stream()
+        .filter(m -> m.getKind() == kind && m.isPublic())
+        .collect(Collectors.toCollection(ArrayList::new));
+  }
+
   private static void generateClass(
-      Class<?> clazz, ClassInfo clsInfo, StringBuilder implementationFile, StringBuilder headerFile)
+      JType clazz, ClassInfo clsInfo, StringBuilder implementationFile, StringBuilder headerFile)
       throws ParseException {
     String generatedName = getGeneratedName(clazz);
 
     CodeGenerator generator =
-        new CodeGenerator(
-            new ClassWithOptions(ReflectType.of(clazz), generatedName, /* ifdef */ ""));
+        new CodeGenerator(new ClassWithOptions(clazz, generatedName, /* ifdef */ ""));
 
     // Forward declaration for nested classes
     ClassWithOptions[] nestedClasses =
         clsInfo.mNestedClasses.stream()
             .map(
                 nestedClass ->
-                    new ClassWithOptions(
-                        ReflectType.of(nestedClass), getGeneratedName(nestedClass), null))
+                    new ClassWithOptions(nestedClass, getGeneratedName(nestedClass), null))
             .sorted((a, b) -> a.generatedName.compareTo(b.generatedName))
             .toArray(ClassWithOptions[]::new);
     generator.generateClasses(nestedClasses);
 
-    generateMembers(generator, clsInfo, sortAndFilterMembers(clazz, clazz.getConstructors()));
-    generateMembers(generator, clsInfo, sortAndFilterMembers(clazz, clazz.getMethods()));
-    generateMembers(generator, clsInfo, sortAndFilterMembers(clazz, clazz.getFields()));
+    final List<JMember> all = clazz.getAllMembers();
+    generateMembers(
+        generator,
+        clsInfo,
+        sortAndFilterMembers(
+            clazz, publicMembers(clazz.getDeclaredMembers(), JMember.Kind.CONSTRUCTOR)));
+    generateMembers(
+        generator, clsInfo, sortAndFilterMembers(clazz, publicMembers(all, JMember.Kind.METHOD)));
+    generateMembers(
+        generator, clsInfo, sortAndFilterMembers(clazz, publicMembers(all, JMember.Kind.FIELD)));
 
     headerFile.append(generator.getHeaderFileContents());
     implementationFile.append(generator.getWrapperFileContents());
@@ -516,17 +548,16 @@ public class SDKProcessor {
    * for its outer class (recursively, until we reach a top-level class) will contain a forward
    * declaration of the nested class.
    */
-  private static ClassInfo[] addNestedClassForwardDeclarations(
-      final ClassInfo[] classes, final ClassLoader loader) throws ClassNotFoundException {
+  private static ClassInfo[] addNestedClassForwardDeclarations(final ClassInfo[] classes) {
     final HashMap<String, ClassInfo> classMap = new HashMap<>();
     for (final ClassInfo cls : classes) {
       classMap.put(cls.name, cls);
     }
 
     for (final ClassInfo classInfo : classes) {
-      Class<?> innerClass = Class.forName(classInfo.name, true, loader);
-      while (innerClass.getDeclaringClass() != null) {
-        Class<?> outerClass = innerClass.getDeclaringClass();
+      JType innerClass = lookupClass(classInfo.name);
+      while (innerClass.getEnclosingClass() != null) {
+        JType outerClass = innerClass.getEnclosingClass();
         ClassInfo outerClassInfo = classMap.get(outerClass.getName());
         if (outerClassInfo == null) {
           // If there isn't already a ClassInfo object for the outer class then we must insert one.

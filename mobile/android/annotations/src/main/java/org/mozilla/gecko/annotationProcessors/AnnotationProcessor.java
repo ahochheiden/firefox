@@ -12,10 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.util.Arrays;
-import java.util.Iterator;
 import org.mozilla.gecko.annotationProcessors.classloader.AnnotatableEntity;
 import org.mozilla.gecko.annotationProcessors.classloader.ClassWithOptions;
-import org.mozilla.gecko.annotationProcessors.classloader.IterableJarLoadingURLClassLoader;
 import org.mozilla.gecko.annotationProcessors.model.JMember;
 import org.mozilla.gecko.annotationProcessors.utils.GeneratableElementIterator;
 
@@ -34,140 +32,91 @@ public class AnnotationProcessor {
           + "// will cause your build to fail.\n"
           + "\n";
 
-  /**
-   * Main entry point for the annotation processor.
-   *
-   * @param args Command line arguments: output prefix followed by jar files
-   */
-  public static void main(String[] args) {
-    // We expect a list of jars on the commandline. If missing, whinge about it.
-    if (args.length < 2) {
-      System.err.println("Usage: java AnnotationProcessor outprefix jarfiles ...");
-      System.exit(1);
-    }
-
-    final String OUTPUT_PREFIX = args[0];
-    final String QUALIFIER = OUTPUT_PREFIX + "JNI";
-
-    (new File(QUALIFIER)).mkdir();
-
-    System.out.println("Processing annotations...");
-
-    // We want to produce the same output as last time as often as possible. Ordering of
-    // generated statements, therefore, needs to be consistent.
-    final String[] jars = Arrays.copyOfRange(args, 1, args.length);
-    Arrays.sort(jars);
-
-    // Start the clock!
-    long s = System.currentTimeMillis();
-
-    int ret = 0;
-
-    // Get an iterator over the classes in the jar files given...
-    Iterator<ClassWithOptions> jarClassIterator =
-        IterableJarLoadingURLClassLoader.getIteratorOverJars(jars);
-
-    while (jarClassIterator.hasNext()) {
-      final ClassWithOptions annotatedClass = jarClassIterator.next();
-      if (!annotatedClass.hasGenerated()) {
-        continue;
-      }
-      ret |= generateFiles(annotatedClass, QUALIFIER, QUALIFIER);
-    }
-    long e = System.currentTimeMillis();
-    System.out.println("Annotation processing complete in " + (e - s) + "ms");
-
-    System.exit(ret);
-  }
-
   public static int generateFiles(
       final ClassWithOptions annotatedClass, final String QUALIFIER, final String headerDir) {
-    int ret = 0;
-    {
-      final String sourceFileName =
-          QUALIFIER + File.separator + annotatedClass.generatedName + WRAPPERS_NAME + ".cpp";
-      final String headerFileName =
-          headerDir + File.separator + annotatedClass.generatedName + WRAPPERS_NAME + ".h";
-      final String headerExportedFileName =
-          EXPORT_PREFIX + annotatedClass.generatedName + WRAPPERS_NAME + ".h";
-      final String nativesFileName =
-          headerDir + File.separator + annotatedClass.generatedName + NATIVES_NAME + ".h";
-      final String nativesExportedFileName =
-          EXPORT_PREFIX + annotatedClass.generatedName + NATIVES_NAME + ".h";
+    final String sourceFileName =
+        QUALIFIER + File.separator + annotatedClass.generatedName + WRAPPERS_NAME + ".cpp";
+    final String headerFileName =
+        headerDir + File.separator + annotatedClass.generatedName + WRAPPERS_NAME + ".h";
+    final String headerExportedFileName =
+        EXPORT_PREFIX + annotatedClass.generatedName + WRAPPERS_NAME + ".h";
+    final String nativesFileName =
+        headerDir + File.separator + annotatedClass.generatedName + NATIVES_NAME + ".h";
+    final String nativesExportedFileName =
+        EXPORT_PREFIX + annotatedClass.generatedName + NATIVES_NAME + ".h";
 
-      final StringBuilder headerFile = new StringBuilder(GENERATED_COMMENT);
-      final StringBuilder implementationFile = new StringBuilder(GENERATED_COMMENT);
-      final StringBuilder nativesFile = new StringBuilder(GENERATED_COMMENT);
+    final StringBuilder headerFile = new StringBuilder(GENERATED_COMMENT);
+    final StringBuilder implementationFile = new StringBuilder(GENERATED_COMMENT);
+    final StringBuilder nativesFile = new StringBuilder(GENERATED_COMMENT);
 
-      headerFile.append(
-          "#ifndef "
-              + getHeaderGuardName(headerExportedFileName)
-              + "\n"
-              + "#define "
-              + getHeaderGuardName(headerExportedFileName)
-              + "\n"
-              + "\n"
-              + "#ifndef MOZ_PREPROCESSOR\n"
-              + "#include \"mozilla/jni/Refs.h\"\n"
-              + "#endif\n"
-              + "\n"
-              + "namespace mozilla {\n"
-              + "namespace java {\n"
-              + "\n");
+    headerFile.append(
+        "#ifndef "
+            + getHeaderGuardName(headerExportedFileName)
+            + "\n"
+            + "#define "
+            + getHeaderGuardName(headerExportedFileName)
+            + "\n"
+            + "\n"
+            + "#ifndef MOZ_PREPROCESSOR\n"
+            + "#include \"mozilla/jni/Refs.h\"\n"
+            + "#endif\n"
+            + "\n"
+            + "namespace mozilla {\n"
+            + "namespace java {\n"
+            + "\n");
 
-      implementationFile.append(
-          "#ifndef MOZ_PREPROCESSOR\n"
-              + "#include \""
-              + headerExportedFileName
-              + "\"\n"
-              + "#include \"mozilla/jni/Accessors.h\"\n"
-              + "#endif\n"
-              + "\n"
-              + "namespace mozilla {\n"
-              + "namespace java {\n"
-              + "\n");
+    implementationFile.append(
+        "#ifndef MOZ_PREPROCESSOR\n"
+            + "#include \""
+            + headerExportedFileName
+            + "\"\n"
+            + "#include \"mozilla/jni/Accessors.h\"\n"
+            + "#endif\n"
+            + "\n"
+            + "namespace mozilla {\n"
+            + "namespace java {\n"
+            + "\n");
 
-      nativesFile.append(
-          "#ifndef "
-              + getHeaderGuardName(nativesExportedFileName)
-              + "\n"
-              + "#define "
-              + getHeaderGuardName(nativesExportedFileName)
-              + "\n"
-              + "\n"
-              + "#ifndef MOZ_PREPROCESSOR\n"
-              + "#include \""
-              + headerExportedFileName
-              + "\"\n"
-              + "#include \"mozilla/jni/Natives.h\"\n"
-              + "#endif\n"
-              + "\n"
-              + "namespace mozilla {\n"
-              + "namespace java {\n"
-              + "\n");
+    nativesFile.append(
+        "#ifndef "
+            + getHeaderGuardName(nativesExportedFileName)
+            + "\n"
+            + "#define "
+            + getHeaderGuardName(nativesExportedFileName)
+            + "\n"
+            + "\n"
+            + "#ifndef MOZ_PREPROCESSOR\n"
+            + "#include \""
+            + headerExportedFileName
+            + "\"\n"
+            + "#include \"mozilla/jni/Natives.h\"\n"
+            + "#endif\n"
+            + "\n"
+            + "namespace mozilla {\n"
+            + "namespace java {\n"
+            + "\n");
 
-      generateClass(annotatedClass, headerFile, implementationFile, nativesFile);
+    generateClass(annotatedClass, headerFile, implementationFile, nativesFile);
 
-      implementationFile.append("} /* java */\n" + "} /* mozilla */\n");
+    implementationFile.append("} /* java */\n" + "} /* mozilla */\n");
 
-      headerFile.append(
-          "} /* java */\n"
-              + "} /* mozilla */\n\n"
-              + "#endif // "
-              + getHeaderGuardName(headerExportedFileName)
-              + "\n");
+    headerFile.append(
+        "} /* java */\n"
+            + "} /* mozilla */\n\n"
+            + "#endif // "
+            + getHeaderGuardName(headerExportedFileName)
+            + "\n");
 
-      nativesFile.append(
-          "} /* java */\n"
-              + "} /* mozilla */\n\n"
-              + "#endif // "
-              + getHeaderGuardName(nativesExportedFileName)
-              + "\n");
+    nativesFile.append(
+        "} /* java */\n"
+            + "} /* mozilla */\n\n"
+            + "#endif // "
+            + getHeaderGuardName(nativesExportedFileName)
+            + "\n");
 
-      ret |= writeOutputFile(sourceFileName, implementationFile);
-      ret |= writeOutputFile(headerFileName, headerFile);
-      ret |= writeOutputFile(nativesFileName, nativesFile);
-    }
+    int ret = writeOutputFile(sourceFileName, implementationFile);
+    ret |= writeOutputFile(headerFileName, headerFile);
+    ret |= writeOutputFile(nativesFileName, nativesFile);
     return ret;
   }
 
