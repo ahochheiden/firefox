@@ -497,6 +497,60 @@ def test_focus_build(objdir, mozconfig, run_mach):
     assert_all_task_statuses(objdir, ["UP-TO-DATE", "SKIPPED"])
 
 
+def generator_task_statuses(output):
+    statuses = {}
+    for line in output:
+        if line.startswith("> Task :"):
+            task, _, status = line[len("> Task ") :].partition(" ")
+            statuses[task] = status
+    return statuses
+
+
+def test_jni_bindings_generator(objdir, mozconfig, run_mach):
+    assert_success(*run_mach(["build"]))
+
+    out_dir = objdir / "widget" / "android"
+    headers_dir = out_dir / "jni-include" / "mozilla" / "java"
+    class_lists = sorted(
+        (Path(topsrcdir) / "widget" / "android" / "bindings").glob("*-classes.txt")
+    )
+    generate = [
+        "python",
+        "--virtualenv=build",
+        "-m",
+        "mozbuild.action.file_generate",
+        "mobile/android/annotations/generate_bindings.py",
+        "main",
+        str(headers_dir / "GeneratedJNIClasses.h"),
+        str(out_dir / "bindings-work" / "test.pp"),
+        "test-stub",
+        *[str(class_list) for class_list in class_lists],
+        "8",
+    ]
+    stale = [
+        out_dir / "GeneratedJNI" / "StaleWrappers.cpp",
+        headers_dir / "StaleWrappers.h",
+    ]
+    for path in stale:
+        path.touch()
+
+    assert_success(*run_mach(generate))
+    assert [path for path in stale if path.exists()] == []
+
+    returncode, output = run_mach(generate)
+    assert_success(returncode, output)
+    assert generator_task_statuses(output) == {
+        ":aidl": "UP-TO-DATE",
+        ":compileJava": "UP-TO-DATE",
+        ":processResources": "NO-SOURCE",
+        ":classes": "UP-TO-DATE",
+        ":jniRoots": "UP-TO-DATE",
+        ":generateJniWrappers": "UP-TO-DATE",
+        ":generateSdkBindings": "UP-TO-DATE",
+        ":generateBindings": "UP-TO-DATE",
+    }
+
+
 @pytest.fixture(scope="session")
 def built_configs(primary_config, secondary_config):
     for mozconfig, objdir in (primary_config, secondary_config):
