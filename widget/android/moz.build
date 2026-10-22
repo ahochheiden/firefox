@@ -212,9 +212,8 @@ if CONFIG["COMPILE_ENVIRONMENT"]:
 
     GeneratedFile(
         *t,
-        script="/mobile/android/gradle.py",
+        script="/mobile/android/annotations/generate_bindings.py",
         inputs=["bindings/%s-classes.txt" % stem for stem in generated_bindings],
-        force=True,
     )
 
 FINAL_LIBRARY = "xul"

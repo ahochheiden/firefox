@@ -6,7 +6,6 @@ package org.mozilla.gecko.annotationProcessors;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
@@ -302,7 +301,9 @@ public class SDKProcessor {
 
       headerFile.append("} /* sdk */\n" + "} /* java */\n" + "} /* mozilla */\n" + "#endif\n");
 
-      writeOutputFiles(outdir, generatedFilePrefix, headerFile, implementationFile);
+      if (writeOutputFiles(outdir, generatedFilePrefix, headerFile, implementationFile) != 0) {
+        System.exit(1);
+      }
       long e = System.currentTimeMillis();
       System.out.println("SDK processing complete in " + (e - s) + "ms");
     }
@@ -550,47 +551,16 @@ public class SDKProcessor {
         .toArray(ClassInfo[]::new);
   }
 
-  private static void writeOutputFiles(
+  private static int writeOutputFiles(
       String aOutputDir,
       String aPrefix,
       StringBuilder aHeaderFile,
       StringBuilder aImplementationFile) {
-    FileOutputStream implStream = null;
     File f = new File(aOutputDir);
     f.mkdirs(); // Shouldn't throw.  If it fails, we'll error out just below.
-    try {
-      implStream = new FileOutputStream(new File(aOutputDir, aPrefix + ".cpp"));
-      implStream.write(aImplementationFile.toString().getBytes());
-    } catch (IOException e) {
-      System.err.println("Unable to write " + aOutputDir + ". Perhaps a permissions issue?");
-      e.printStackTrace(System.err);
-    } finally {
-      if (implStream != null) {
-        try {
-          implStream.close();
-        } catch (IOException e) {
-          System.err.println("Unable to close implStream due to " + e);
-          e.printStackTrace(System.err);
-        }
-      }
-    }
-
-    FileOutputStream headerStream = null;
-    try {
-      headerStream = new FileOutputStream(new File(aOutputDir, aPrefix + ".h"));
-      headerStream.write(aHeaderFile.toString().getBytes());
-    } catch (IOException e) {
-      System.err.println("Unable to write " + aOutputDir + ". Perhaps a permissions issue?");
-      e.printStackTrace(System.err);
-    } finally {
-      if (headerStream != null) {
-        try {
-          headerStream.close();
-        } catch (IOException e) {
-          System.err.println("Unable to close headerStream due to " + e);
-          e.printStackTrace(System.err);
-        }
-      }
-    }
+    return AnnotationProcessor.writeOutputFile(
+            new File(aOutputDir, aPrefix + ".cpp").getPath(), aImplementationFile)
+        | AnnotationProcessor.writeOutputFile(
+            new File(aOutputDir, aPrefix + ".h").getPath(), aHeaderFile);
   }
 }

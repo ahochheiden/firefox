@@ -94,17 +94,17 @@ def seed_gradle_user_home(seed, gradle_user_home):
             fh.write(f"{digest}\n")
 
 
-def main(dummy_output_file, *args):
+def main(dummy_output_file):
     env = dict(os.environ)
     import buildconfig
 
     cmd = [
         sys.executable,
         mozpath.join(buildconfig.topsrcdir, "mach"),
-        "android",
-        "export",
+        "gradle",
+        "--verbose",
+        "geckoview:writeRuntimeDependencies",
     ]
-    cmd.extend(args)
     # Confusingly, `MACH` is set only within `mach build`.
     if env.get("MACH"):
         env["GRADLE_INVOKED_WITHIN_MACH_BUILD"] = "1"
@@ -113,12 +113,12 @@ def main(dummy_output_file, *args):
 
     should_print_status = env.get("MACH") and not env.get("NO_BUILDSTATUS_MESSAGES")
     if should_print_status:
-        print("BUILDSTATUS " + str(time.time()) + " START_Gradle export")
+        print(f"BUILDSTATUS {time.time()} START_Gradle runtime dependencies")
 
     subprocess.check_call(cmd, env=env)
 
     if should_print_status:
-        print("BUILDSTATUS " + str(time.time()) + " END_Gradle export")
+        print(f"BUILDSTATUS {time.time()} END_Gradle runtime dependencies")
     return 0
 
 

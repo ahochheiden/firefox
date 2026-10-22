@@ -72,7 +72,7 @@ public class AnnotationProcessor {
       if (!annotatedClass.hasGenerated()) {
         continue;
       }
-      ret |= generateFiles(annotatedClass, QUALIFIER);
+      ret |= generateFiles(annotatedClass, QUALIFIER, QUALIFIER);
     }
     long e = System.currentTimeMillis();
     System.out.println("Annotation processing complete in " + (e - s) + "ms");
@@ -80,17 +80,18 @@ public class AnnotationProcessor {
     System.exit(ret);
   }
 
-  public static int generateFiles(final ClassWithOptions annotatedClass, final String QUALIFIER) {
+  public static int generateFiles(
+      final ClassWithOptions annotatedClass, final String QUALIFIER, final String headerDir) {
     int ret = 0;
     {
       final String sourceFileName =
           QUALIFIER + File.separator + annotatedClass.generatedName + WRAPPERS_NAME + ".cpp";
       final String headerFileName =
-          QUALIFIER + File.separator + annotatedClass.generatedName + WRAPPERS_NAME + ".h";
+          headerDir + File.separator + annotatedClass.generatedName + WRAPPERS_NAME + ".h";
       final String headerExportedFileName =
           EXPORT_PREFIX + annotatedClass.generatedName + WRAPPERS_NAME + ".h";
       final String nativesFileName =
-          QUALIFIER + File.separator + annotatedClass.generatedName + NATIVES_NAME + ".h";
+          headerDir + File.separator + annotatedClass.generatedName + NATIVES_NAME + ".h";
       final String nativesExportedFileName =
           EXPORT_PREFIX + annotatedClass.generatedName + NATIVES_NAME + ".h";
 
@@ -217,7 +218,7 @@ public class AnnotationProcessor {
     return name.replaceAll("\\W", "_");
   }
 
-  private static int writeOutputFile(final String name, final StringBuilder content) {
+  static int writeOutputFile(final String name, final StringBuilder content) {
     final byte[] contentBytes = content.toString().getBytes(StandardCharsets.UTF_8);
 
     try {

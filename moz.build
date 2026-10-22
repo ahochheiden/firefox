@@ -437,8 +437,13 @@ if CONFIG["MOZ_GENERATE_SBOM"]:
         "/Cargo.lock",
     ]
     if CONFIG["MOZ_WIDGET_TOOLKIT"] == "android":
-        # The Gradle export writes GeckoView's runtime dependencies.
-        sbom_deps += ["!/widget/android/generated_geckoview_files"]
+        # Gradle writes GeckoView's runtime dependencies.
+        GeneratedFile(
+            "geckoview_runtime_dependencies",
+            script="/mobile/android/gradle.py",
+            force=True,
+        )
+        sbom_deps += ["!/geckoview_runtime_dependencies"]
     GeneratedFile(
         "sbom.json",
         script="/python/mozbuild/mozbuild/action/generate_sbom.py",

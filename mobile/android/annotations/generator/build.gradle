@@ -1,0 +1,178 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+plugins {
+    id "java"
+}
+
+def androidJarFile = file(providers.gradleProperty("androidJar").get())
+def aidlTool = providers.gradleProperty("aidl").get()
+def classListFiles = providers.gradleProperty("classLists").get().split(File.pathSeparator).collect { file(it) }
+def generatedDir = file(providers.gradleProperty("outputDir").get())
+def geckoviewSources = file("../../geckoview/src/main")
+
+layout.buildDirectory = file(providers.gradleProperty("workDir").get())
+
+sourceSets.main.java.srcDirs = ["../src/main/java"]
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = "UTF-8"
+}
+
+abstract class Aidl extends DefaultTask {
+    @Inject
+    abstract ExecOperations getExecOperations()
+
+    @Input
+    abstract Property<String> getTool()
+
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getFramework()
+
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSources()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void run() {
+        def importDir = sources.get().asFile
+        def out = outputDir.get().asFile
+        out.deleteDir()
+        out.mkdirs()
+        sources.get().asFileTree.matching { include "**/*.aidl" }.each { source ->
+            execOperations.exec {
+                commandLine tool.get(), "-p${framework.get().asFile}", "-I${importDir}", "-o${out}", source
+            }
+        }
+    }
+}
+
+abstract class JniRoots extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSources()
+
+    @OutputFile
+    abstract RegularFileProperty getOutput()
+
+    @TaskAction
+    void run() {
+        def roots = sources.get().asFileTree.matching { include "**/*.java" }.files
+            .findAll { it.getText("UTF-8").contains("WrapForJNI") }
+            .collect { it.path }
+            .sort()
+        output.get().asFile.setText(roots.join("\n"), "UTF-8")
+    }
+}
+
+abstract class JniWrapperArguments implements CommandLineArgumentProvider {
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getAndroidJar()
+
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getJavaSources()
+
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getAidlSources()
+
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getRoots()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @OutputFile
+    abstract RegularFileProperty getStamp()
+
+    @Override
+    Iterable<String> asArguments() {
+        def out = outputDir.get().asFile.path
+        return [
+            "--android-jar", androidJar.get().asFile.path,
+            "--source-path", [javaSources.get().asFile.path, aidlSources.get().asFile.path].join(File.pathSeparator),
+            "--sources", out,
+            "--headers", out,
+            "--classes", stamp.get().asFile.path,
+            "--roots", roots.get().asFile.path,
+        ]
+    }
+}
+
+abstract class SdkBindingArguments implements CommandLineArgumentProvider {
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getAndroidJar()
+
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getApiVersions()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getClassLists()
+
+    @Input
+    abstract Property<Integer> getMaxSdkVersion()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @Override
+    Iterable<String> asArguments() {
+        def args = [androidJar.get().asFile.path, maxSdkVersion.get().toString(), outputDir.get().asFile.path]
+        classLists.files.sort().each { classList ->
+            args += [classList.path, classList.name - "-classes.txt"]
+        }
+        return args
+    }
+}
+
+def aidl = tasks.register("aidl", Aidl) {
+    tool = aidlTool
+    framework = new File(androidJarFile.parentFile, "framework.aidl")
+    sources = new File(geckoviewSources, "aidl")
+    outputDir = layout.buildDirectory.dir("aidl")
+}
+
+def jniRoots = tasks.register("jniRoots", JniRoots) {
+    sources = new File(geckoviewSources, "java")
+    output = layout.buildDirectory.file("jni.roots")
+}
+
+def generateJniWrappers = tasks.register("generateJniWrappers", JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = "org.mozilla.gecko.annotationProcessors.GenerateJNIWrappers"
+    def arguments = objects.newInstance(JniWrapperArguments)
+    arguments.androidJar = androidJarFile
+    arguments.javaSources = new File(geckoviewSources, "java")
+    arguments.aidlSources = aidl.flatMap { it.outputDir }
+    arguments.roots = jniRoots.flatMap { it.output }
+    arguments.outputDir = new File(generatedDir, "GeneratedJNI")
+    arguments.stamp = layout.buildDirectory.file("jni.stamp")
+    argumentProviders.add(arguments)
+}
+
+def generateSdkBindings = tasks.register("generateSdkBindings", JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = "org.mozilla.gecko.annotationProcessors.SDKProcessor"
+    def arguments = objects.newInstance(SdkBindingArguments)
+    arguments.androidJar = androidJarFile
+    arguments.apiVersions = new File(androidJarFile.parentFile, "data/api-versions.xml")
+    arguments.classLists.from(classListFiles)
+    arguments.maxSdkVersion = 29
+    arguments.outputDir = new File(generatedDir, "bindings")
+    argumentProviders.add(arguments)
+}
+
+tasks.register("generateBindings") {
+    dependsOn generateJniWrappers, generateSdkBindings
+}
