@@ -173,7 +173,6 @@ public final class JavacType implements JType {
           break;
       }
     }
-    out.addAll(JavacMember.bridges(this, element(), out));
     return out;
   }
 

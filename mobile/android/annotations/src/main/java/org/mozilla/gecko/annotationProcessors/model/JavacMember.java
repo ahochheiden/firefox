@@ -18,81 +18,10 @@ import javax.lang.model.type.TypeKind;
 public final class JavacMember implements JMember {
   private final JavacType mOwner;
   private final Element mElement;
-  private final ExecutableElement mBridgeOf;
 
   JavacMember(JavacType owner, Element element) {
-    this(owner, element, null);
-  }
-
-  private JavacMember(JavacType owner, Element element, ExecutableElement bridgeOf) {
     mOwner = owner;
     mElement = element;
-    mBridgeOf = bridgeOf;
-  }
-
-  static List<JMember> bridges(JavacType owner, TypeElement cls, List<JMember> declared) {
-    final javax.lang.model.util.Elements elements = owner.mEnv.getElementUtils();
-    final boolean wrapAll = owner.getWrapInfo() != null && cls.getKind() != ElementKind.ENUM;
-    final java.util.Set<String> seen = new java.util.HashSet<>();
-    for (JMember m : declared) {
-      if (m.getKind() == Kind.METHOD) {
-        try {
-          seen.add(
-              m.getName() + org.mozilla.gecko.annotationProcessors.utils.Utils.getSignature(m));
-        } catch (IllegalStateException e) {
-        }
-      }
-    }
-    final List<JMember> out = new ArrayList<>();
-    final List<TypeElement> supers = new ArrayList<>();
-    collectSupertypes(owner, cls, supers, new java.util.HashSet<>());
-    for (JMember m : declared) {
-      if (m.getKind() != Kind.METHOD || m.isStatic()) {
-        continue;
-      }
-      if (!wrapAll && m.getWrapInfo() == null) {
-        continue;
-      }
-      final ExecutableElement method = (ExecutableElement) ((JavacMember) m).mElement;
-      if (method.getModifiers().contains(Modifier.PRIVATE)) {
-        continue;
-      }
-      for (TypeElement sup : supers) {
-        for (Element e : sup.getEnclosedElements()) {
-          if (e.getKind() != ElementKind.METHOD
-              || !e.getSimpleName().equals(method.getSimpleName())) {
-            continue;
-          }
-          final ExecutableElement overridden = (ExecutableElement) e;
-          if (!elements.overrides(method, overridden, cls)) {
-            continue;
-          }
-          final JavacMember bridge = new JavacMember(owner, method, overridden);
-          final String key =
-              bridge.getName()
-                  + org.mozilla.gecko.annotationProcessors.utils.Utils.getSignature(bridge);
-          if (seen.add(key)) {
-            out.add(bridge);
-          }
-        }
-      }
-    }
-    return out;
-  }
-
-  private static void collectSupertypes(
-      JavacType owner, TypeElement cls, List<TypeElement> out, java.util.Set<String> visited) {
-    for (javax.lang.model.type.TypeMirror t :
-        owner.mEnv.getTypeUtils().directSupertypes(cls.asType())) {
-      if (t.getKind() != TypeKind.DECLARED) {
-        continue;
-      }
-      final TypeElement e = (TypeElement) ((javax.lang.model.type.DeclaredType) t).asElement();
-      if (visited.add(e.getQualifiedName().toString())) {
-        out.add(e);
-        collectSupertypes(owner, e, out, visited);
-      }
-    }
   }
 
   private String where() {
@@ -142,8 +71,7 @@ public final class JavacMember implements JMember {
         out.add(JavacType.of(mOwner.mEnv, (TypeElement) cls.getEnclosingElement()));
       }
     }
-    final ExecutableElement source = mBridgeOf != null ? mBridgeOf : (ExecutableElement) mElement;
-    for (VariableElement p : source.getParameters()) {
+    for (VariableElement p : ((ExecutableElement) mElement).getParameters()) {
       out.add(JavacType.of(mOwner.mEnv, p.asType(), where()));
     }
     return out;
@@ -153,10 +81,7 @@ public final class JavacMember implements JMember {
   public JType getType() {
     switch (mElement.getKind()) {
       case METHOD:
-        return JavacType.of(
-            mOwner.mEnv,
-            (mBridgeOf != null ? mBridgeOf : (ExecutableElement) mElement).getReturnType(),
-            where());
+        return JavacType.of(mOwner.mEnv, ((ExecutableElement) mElement).getReturnType(), where());
       case CONSTRUCTOR:
         return JavacType.of(
             mOwner.mEnv, mOwner.mEnv.getTypeUtils().getNoType(TypeKind.VOID), where());
@@ -182,12 +107,12 @@ public final class JavacMember implements JMember {
 
   @Override
   public boolean isNative() {
-    return mBridgeOf == null && mElement.getModifiers().contains(Modifier.NATIVE);
+    return mElement.getModifiers().contains(Modifier.NATIVE);
   }
 
   @Override
   public boolean isSynthetic() {
-    return mBridgeOf != null;
+    return false;
   }
 
   @Override

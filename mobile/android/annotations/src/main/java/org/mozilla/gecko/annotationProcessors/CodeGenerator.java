@@ -429,14 +429,14 @@ public class CodeGenerator {
   public void generateMethod(AnnotatableEntity annotatedMethod) {
     // Unpack the tuple and extract some useful fields from the Method..
     final JMember method = annotatedMethod.getMember();
+    if (method.isSynthetic()) {
+      return;
+    }
+
     final AnnotationInfo info = annotatedMethod.mAnnotationInfo;
     final String uniqueName = getUniqueMethodName(info.wrapperName);
     final List<JType> argTypes = method.getParameterTypes();
     final JType returnType = method.getType();
-
-    if (method.isSynthetic()) {
-      return;
-    }
 
     // Sanity check
     if (info.dispatchTarget != AnnotationInfo.DispatchTarget.CURRENT) {
@@ -720,15 +720,15 @@ public class CodeGenerator {
   public void generateConstructor(AnnotatableEntity annotatedConstructor) {
     // Unpack the tuple and extract some useful fields from the Method..
     final JMember method = annotatedConstructor.getMember();
+    if (method.isSynthetic()) {
+      return;
+    }
+
     final AnnotationInfo info = annotatedConstructor.mAnnotationInfo;
     final String wrapperName = info.wrapperName.equals("<init>") ? "New" : info.wrapperName;
     final String uniqueName = getUniqueMethodName(wrapperName);
     final List<JType> argTypes = method.getParameterTypes();
     final JType returnType = cls;
-
-    if (method.isSynthetic()) {
-      return;
-    }
 
     // Sanity check
     if (info.dispatchTarget != AnnotationInfo.DispatchTarget.CURRENT) {
