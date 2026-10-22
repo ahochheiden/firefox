@@ -4,21 +4,18 @@
 
 package org.mozilla.gecko.annotationProcessors.utils;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Member;
-import java.lang.reflect.Method;
 import java.util.Comparator;
+import org.mozilla.gecko.annotationProcessors.model.JMember;
 
 /** Comparator for sorting annotatable entities alphabetically. */
-public class AlphabeticAnnotatableEntityComparator<T extends Member> implements Comparator<T> {
+public class AlphabeticAnnotatableEntityComparator implements Comparator<JMember> {
   @Override
-  public int compare(T aLhs, T aRhs) {
+  public int compare(JMember aLhs, JMember aRhs) {
     // Constructors, Methods, Fields.
-    boolean lIsConstructor = aLhs instanceof Constructor;
-    boolean rIsConstructor = aRhs instanceof Constructor;
-    boolean lIsMethod = aLhs instanceof Method;
-    boolean rIsField = aRhs instanceof Field;
+    boolean lIsConstructor = aLhs.getKind() == JMember.Kind.CONSTRUCTOR;
+    boolean rIsConstructor = aRhs.getKind() == JMember.Kind.CONSTRUCTOR;
+    boolean lIsMethod = aLhs.getKind() == JMember.Kind.METHOD;
+    boolean rIsField = aRhs.getKind() == JMember.Kind.FIELD;
 
     if (lIsConstructor) {
       if (!rIsConstructor) {
@@ -37,17 +34,16 @@ public class AlphabeticAnnotatableEntityComparator<T extends Member> implements 
     }
 
     // Verify these objects are the same type and cast them.
-    if (aLhs instanceof Method) {
-      return compare((Method) aLhs, (Method) aRhs);
-    } else if (aLhs instanceof Field) {
-      return compare((Field) aLhs, (Field) aRhs);
+    if (aLhs.getKind() == JMember.Kind.METHOD) {
+      return compareMethods(aLhs, aRhs);
+    } else if (aLhs.getKind() == JMember.Kind.FIELD) {
+      return compareFields(aLhs, aRhs);
     } else {
-      return compare((Constructor) aLhs, (Constructor) aRhs);
+      return compareConstructors(aLhs, aRhs);
     }
   }
 
-  // Alas, the type system fails us.
-  private static int compare(Method aLhs, Method aRhs) {
+  private static int compareMethods(JMember aLhs, JMember aRhs) {
     // Initially, attempt to differentiate the methods be name alone..
     String lName = aLhs.getName();
     String rName = aRhs.getName();
@@ -64,7 +60,7 @@ public class AlphabeticAnnotatableEntityComparator<T extends Member> implements 
     return lName.compareTo(rName);
   }
 
-  private static int compare(Constructor<?> aLhs, Constructor<?> aRhs) {
+  private static int compareConstructors(JMember aLhs, JMember aRhs) {
     // The names will be the same, so we need to compare signatures to find their uniqueness..
     String lName = Utils.getSignature(aLhs);
     String rName = Utils.getSignature(aRhs);
@@ -72,7 +68,7 @@ public class AlphabeticAnnotatableEntityComparator<T extends Member> implements 
     return lName.compareTo(rName);
   }
 
-  private static int compare(Field aLhs, Field aRhs) {
+  private static int compareFields(JMember aLhs, JMember aRhs) {
     // Compare field names..
     String lName = aLhs.getName();
     String rName = aRhs.getName();

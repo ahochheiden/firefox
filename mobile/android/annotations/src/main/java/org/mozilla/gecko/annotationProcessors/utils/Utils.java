@@ -4,18 +4,14 @@
 
 package org.mozilla.gecko.annotationProcessors.utils;
 
-import java.lang.reflect.AnnotatedElement;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Member;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import org.mozilla.gecko.annotationProcessors.AnnotationInfo;
+import org.mozilla.gecko.annotationProcessors.model.JMember;
+import org.mozilla.gecko.annotationProcessors.model.JType;
 
 /** A collection of utility methods used by CodeGenerator. Largely used for translating types. */
 public class Utils {
@@ -62,15 +58,15 @@ public class Utils {
     CLASS_DESCRIPTORS.put("double", "D");
   }
 
-  private static boolean isMozClass(final Class<?> type) {
+  private static boolean isMozClass(final JType type) {
     return type.getName().startsWith("org.mozilla.");
   }
 
-  private static boolean useObjectForType(final Class<?> type, final boolean isHint) {
+  private static boolean useObjectForType(final JType type, final boolean isHint) {
     // Essentially we want to know whether we can use generated wrappers or not:
     // If |type| is not ours, then it most likely doesn't have generated C++ wrappers.
     // Furthermore, we skip interfaces as we generally do not wrap those.
-    return !isHint || type.equals(Object.class) || !isMozClass(type) || type.isInterface();
+    return !isHint || type.is("java.lang.Object") || !isMozClass(type) || type.isInterface();
   }
 
   /**
@@ -83,13 +79,13 @@ public class Utils {
    * @return String containing the result
    */
   private static String getSimplifiedClassName(
-      final Class<?> genScope, final Class<?> type, final String connector) {
+      final JType genScope, final JType type, final String connector) {
     final ArrayList<String> names = new ArrayList<>();
 
     // Starting with |type|, walk up our enclosing classes until we either reach genScope or we
     // have reached the outermost scope. We save them to a list because we need to reverse them
     // during output.
-    Class<?> c = type;
+    JType c = type;
     do {
       names.add(c.getSimpleName());
       c = c.getEnclosingClass();
@@ -115,7 +111,7 @@ public class Utils {
    * @param type The class whose simplified name is to be generated.
    * @return String containing the result
    */
-  public static String getSimplifiedJavaClassName(final Class<?> genScope, final Class<?> type) {
+  public static String getSimplifiedJavaClassName(final JType genScope, final JType type) {
     return getSimplifiedClassName(genScope, type, ".");
   }
 
@@ -125,7 +121,7 @@ public class Utils {
    * @param type The class to get the wrapper name for
    * @return The fully-qualified native wrapper class name
    */
-  public static String getWrappedNativeClassName(final Class<?> type) {
+  public static String getWrappedNativeClassName(final JType type) {
     return "mozilla::java::" + getSimplifiedClassName(null, type, "::");
   }
 
@@ -136,7 +132,7 @@ public class Utils {
    * @param info Annotation information for the parameter
    * @return C++ type as a String
    */
-  public static String getNativeParameterType(Class<?> type, AnnotationInfo info) {
+  public static String getNativeParameterType(JType type, AnnotationInfo info) {
     return getNativeParameterType(type, info, false);
   }
 
@@ -149,12 +145,12 @@ public class Utils {
    * @param info Annotation information for the parameter
    * @return C++ type as a String
    */
-  public static String getNativeParameterTypeHint(Class<?> type, AnnotationInfo info) {
+  public static String getNativeParameterTypeHint(JType type, AnnotationInfo info) {
     return getNativeParameterType(type, info, true);
   }
 
   private static String getNativeParameterType(
-      final Class<?> type, final AnnotationInfo info, final boolean isHint) {
+      final JType type, final AnnotationInfo info, final boolean isHint) {
     final String name = type.getName().replace('.', '/');
 
     String value = NATIVE_TYPES.get(name);
@@ -171,21 +167,21 @@ public class Utils {
       return "mozilla::jni::ObjectArray::Param";
     }
 
-    if (type.equals(String.class) || type.equals(CharSequence.class)) {
+    if (type.is("java.lang.String") || type.is("java.lang.CharSequence")) {
       return "mozilla::jni::String::Param";
     }
 
-    if (type.equals(Class.class)) {
+    if (type.is("java.lang.Class")) {
       // You're doing reflection on Java objects from inside C, returning Class objects
       // to C, generating the corresponding code using this Java program. Really?!
       return "mozilla::jni::Class::Param";
     }
 
-    if (type.equals(Throwable.class)) {
+    if (type.is("java.lang.Throwable")) {
       return "mozilla::jni::Throwable::Param";
     }
 
-    if (type.equals(ByteBuffer.class)) {
+    if (type.is("java.nio.ByteBuffer")) {
       return "mozilla::jni::ByteBuffer::Param";
     }
 
@@ -203,7 +199,7 @@ public class Utils {
    * @param info Annotation information for the return type
    * @return C++ type as a String
    */
-  public static String getNativeReturnType(Class<?> type, AnnotationInfo info) {
+  public static String getNativeReturnType(JType type, AnnotationInfo info) {
     return getNativeReturnType(type, info, false);
   }
 
@@ -216,12 +212,12 @@ public class Utils {
    * @param info Annotation information for the return type
    * @return C++ type as a String
    */
-  public static String getNativeReturnTypeHint(Class<?> type, AnnotationInfo info) {
+  public static String getNativeReturnTypeHint(JType type, AnnotationInfo info) {
     return getNativeReturnType(type, info, true);
   }
 
   private static String getNativeReturnType(
-      final Class<?> type, final AnnotationInfo info, final boolean isHint) {
+      final JType type, final AnnotationInfo info, final boolean isHint) {
     final String name = type.getName().replace('.', '/');
 
     String value = NATIVE_TYPES.get(name);
@@ -238,21 +234,21 @@ public class Utils {
       return "mozilla::jni::ObjectArray::LocalRef";
     }
 
-    if (type.equals(String.class)) {
+    if (type.is("java.lang.String")) {
       return "mozilla::jni::String::LocalRef";
     }
 
-    if (type.equals(Class.class)) {
+    if (type.is("java.lang.Class")) {
       // You're doing reflection on Java objects from inside C, returning Class objects
       // to C, generating the corresponding code using this Java program. Really?!
       return "mozilla::jni::Class::LocalRef";
     }
 
-    if (type.equals(Throwable.class)) {
+    if (type.is("java.lang.Throwable")) {
       return "mozilla::jni::Throwable::LocalRef";
     }
 
-    if (type.equals(ByteBuffer.class)) {
+    if (type.is("java.nio.ByteBuffer")) {
       return "mozilla::jni::ByteBuffer::LocalRef";
     }
 
@@ -269,7 +265,7 @@ public class Utils {
    * @param type Class to determine the corresponding JNI descriptor for.
    * @return Class descripor as a String
    */
-  public static String getClassDescriptor(Class<?> type) {
+  public static String getClassDescriptor(JType type) {
     final String name = type.getName().replace('.', '/');
 
     final String classDescriptor = CLASS_DESCRIPTORS.get(name);
@@ -291,50 +287,19 @@ public class Utils {
    * @param member Member to get the signature for.
    * @return JNI signature as a string
    */
-  public static String getSignature(Member member) {
-    return member instanceof Field
-        ? getSignature((Field) member)
-        : member instanceof Method
-            ? getSignature((Method) member)
-            : getSignature((Constructor<?>) member);
+  public static String getSignature(JMember member) {
+    if (member.getKind() == JMember.Kind.FIELD) {
+      return getClassDescriptor(member.getType());
+    }
+    return getSignature(member.getParameterTypes(), member.getType());
   }
 
-  /**
-   * Get the JNI signaure for a field.
-   *
-   * @param member Field to get the signature for.
-   * @return JNI signature as a string
-   */
-  public static String getSignature(Field member) {
-    return getClassDescriptor(member.getType());
-  }
-
-  private static String getSignature(Class<?>[] args, Class<?> ret) {
+  private static String getSignature(List<JType> args, JType ret) {
     final StringBuilder sig = new StringBuilder("(");
-    for (int i = 0; i < args.length; i++) {
-      sig.append(getClassDescriptor(args[i]));
+    for (JType arg : args) {
+      sig.append(getClassDescriptor(arg));
     }
     return sig.append(')').append(getClassDescriptor(ret)).toString();
-  }
-
-  /**
-   * Get the JNI signaure for a method.
-   *
-   * @param member Method to get the signature for.
-   * @return JNI signature as a string
-   */
-  public static String getSignature(Method member) {
-    return getSignature(member.getParameterTypes(), member.getReturnType());
-  }
-
-  /**
-   * Get the JNI signaure for a constructor.
-   *
-   * @param member Constructor to get the signature for.
-   * @return JNI signature as a string
-   */
-  public static String getSignature(Constructor<?> member) {
-    return getSignature(member.getParameterTypes(), void.class);
   }
 
   /**
@@ -343,7 +308,7 @@ public class Utils {
    * @param member Member to get the name for.
    * @return JNI name as a string
    */
-  public static String getNativeName(Member member) {
+  public static String getNativeName(JMember member) {
     final String name = getMemberName(member);
     return name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
   }
@@ -354,25 +319,9 @@ public class Utils {
    * @param clz Class to get the name for.
    * @return JNI name as a string
    */
-  public static String getNativeName(Class<?> clz) {
+  public static String getNativeName(JType clz) {
     final String name = clz.getName();
     return name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
-  }
-
-  /**
-   * Get the C++ name for an annotated element.
-   *
-   * @param element Annotated element to get the name for.
-   * @return JNI name as a string
-   */
-  public static String getNativeName(AnnotatedElement element) {
-    if (element instanceof Class<?>) {
-      return getNativeName((Class<?>) element);
-    } else if (element instanceof Member) {
-      return getNativeName((Member) element);
-    } else {
-      return null;
-    }
   }
 
   /**
@@ -381,8 +330,8 @@ public class Utils {
    * @param member Member to get the name for.
    * @return JNI name as a string
    */
-  public static String getMemberName(Member member) {
-    if (member instanceof Constructor) {
+  public static String getMemberName(JMember member) {
+    if (member.getKind() == JMember.Kind.CONSTRUCTOR) {
       return "<init>";
     }
     return member.getName();
@@ -396,36 +345,6 @@ public class Utils {
    */
   public static String getUnqualifiedName(String name) {
     return name.substring(name.lastIndexOf(':') + 1);
-  }
-
-  /**
-   * Determine if a member is declared static.
-   *
-   * @param member The Member to check.
-   * @return true if the member is declared static, false otherwise.
-   */
-  public static boolean isStatic(final Member member) {
-    return Modifier.isStatic(member.getModifiers());
-  }
-
-  /**
-   * Determine if a member is declared final.
-   *
-   * @param member The Member to check.
-   * @return true if the member is declared final, false otherwise.
-   */
-  public static boolean isFinal(final Member member) {
-    return Modifier.isFinal(member.getModifiers());
-  }
-
-  /**
-   * Determine if a member is declared public.
-   *
-   * @param member The Member to check.
-   * @return true if the member is declared public, false otherwise.
-   */
-  public static boolean isPublic(final Member member) {
-    return Modifier.isPublic(member.getModifiers());
   }
 
   /**
@@ -503,7 +422,7 @@ public class Utils {
    * @param cls The class to check
    * @return true if the class extends JNIObject, false otherwise
    */
-  public static boolean isJNIObject(Class<?> cls) {
+  public static boolean isJNIObject(JType cls) {
     for (; cls != null; cls = cls.getSuperclass()) {
       if (cls.getName().equals("org.mozilla.gecko.mozglue.JNIObject")) {
         return true;

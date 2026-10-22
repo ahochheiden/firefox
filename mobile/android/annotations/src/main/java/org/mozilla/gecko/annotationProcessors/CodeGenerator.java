@@ -4,19 +4,20 @@
 
 package org.mozilla.gecko.annotationProcessors;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Member;
-import java.lang.reflect.Method;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import org.mozilla.gecko.annotationProcessors.classloader.AnnotatableEntity;
 import org.mozilla.gecko.annotationProcessors.classloader.ClassWithOptions;
+import org.mozilla.gecko.annotationProcessors.model.JMember;
+import org.mozilla.gecko.annotationProcessors.model.JType;
+import org.mozilla.gecko.annotationProcessors.model.VoidType;
 import org.mozilla.gecko.annotationProcessors.utils.Utils;
 
 /** Code generator for JNI bindings from annotated classes. */
 public class CodeGenerator {
-  private static final Class<?>[] EMPTY_CLASS_ARRAY = new Class<?>[0];
+  private static final List<JType> EMPTY_TYPES = Collections.emptyList();
 
   // Buffers holding the strings to ultimately be written to the output files.
   private final StringBuilder cpp = new StringBuilder();
@@ -24,7 +25,7 @@ public class CodeGenerator {
   private final StringBuilder natives = new StringBuilder();
   private final StringBuilder nativesInits = new StringBuilder();
 
-  private final Class<?> cls;
+  private final JType cls;
   private final String clsName;
   private final ClassWithOptions options;
   private AnnotationInfo.CallingThread callingThread = null;
@@ -94,21 +95,21 @@ public class CodeGenerator {
    *
    * <p>Return null if the given type does not match any class searched.
    */
-  private String getMatchingClassType(final Class<?> type) {
-    Class<?> cls = this.cls;
+  private String getMatchingClassType(final JType type) {
+    JType cls = this.cls;
     String clsName = this.clsName;
 
     while (cls != null) {
       if (type.equals(cls)) {
         return clsName;
       }
-      cls = cls.getDeclaringClass();
+      cls = cls.getEnclosingClass();
       clsName = clsName.substring(0, Math.max(0, clsName.lastIndexOf("::")));
     }
     return null;
   }
 
-  private String getNativeParameterType(Class<?> type, AnnotationInfo info) {
+  private String getNativeParameterType(JType type, AnnotationInfo info) {
     final String clsName = getMatchingClassType(type);
     if (clsName != null) {
       return Utils.getUnqualifiedName(clsName) + "::Param";
@@ -116,7 +117,7 @@ public class CodeGenerator {
     return Utils.getNativeParameterType(type, info);
   }
 
-  private String getNativeReturnType(Class<?> type, AnnotationInfo info) {
+  private String getNativeReturnType(JType type, AnnotationInfo info) {
     final String clsName = getMatchingClassType(type);
     if (clsName != null) {
       return Utils.getUnqualifiedName(clsName) + "::LocalRef";
@@ -125,15 +126,15 @@ public class CodeGenerator {
   }
 
   private void generateMember(
-      AnnotationInfo info, Member member, String uniqueName, Class<?> type, Class<?>[] argTypes) {
+      AnnotationInfo info, JMember member, String uniqueName, JType type, List<JType> argTypes) {
     // Sanity check.
     if (info.noLiteral
-        && !(member instanceof Field && Utils.isStatic(member) && Utils.isFinal(member))) {
+        && !(member.getKind() == JMember.Kind.FIELD && member.isStatic() && member.isFinal())) {
       throw new IllegalStateException(clsName + "::" + uniqueName + " is not a static final field");
     }
 
     final StringBuilder args = new StringBuilder();
-    for (Class<?> argType : argTypes) {
+    for (JType argType : argTypes) {
       args.append("\n                " + getNativeParameterType(argType, info) + ",");
     }
     if (args.length() > 0) {
@@ -164,7 +165,7 @@ public class CodeGenerator {
             + Utils.getSignature(member)
             + "\";\n"
             + "        static const bool isStatic = "
-            + Utils.isStatic(member)
+            + member.isStatic()
             + ";\n"
             + "        static const mozilla::jni::ExceptionMode exceptionMode =\n"
             + "                "
@@ -216,8 +217,8 @@ public class CodeGenerator {
    */
   private String generatePrototype(
       String name,
-      Class<?>[] argTypes,
-      Class<?> returnType,
+      List<JType> argTypes,
+      JType returnType,
       AnnotationInfo info,
       boolean includeScope,
       boolean includeArgName,
@@ -234,7 +235,7 @@ public class CodeGenerator {
 
     proto.append(name).append('(');
 
-    for (Class<?> argType : argTypes) {
+    for (JType argType : argTypes) {
       proto.append(getNativeParameterType(argType, info));
       if (includeArgName) {
         proto.append(" a").append(argIndex++);
@@ -242,8 +243,7 @@ public class CodeGenerator {
       proto.append(", ");
     }
 
-    if (info.exceptionMode == AnnotationInfo.ExceptionMode.NSRESULT
-        && !returnType.equals(void.class)) {
+    if (info.exceptionMode == AnnotationInfo.ExceptionMode.NSRESULT && !returnType.is("void")) {
       proto.append(getNativeReturnType(returnType, info)).append('*');
       if (includeArgName) {
         proto.append(" a").append(argIndex++);
@@ -274,11 +274,7 @@ public class CodeGenerator {
    * method body.
    */
   private String generateDeclaration(
-      String name,
-      Class<?>[] argTypes,
-      Class<?> returnType,
-      AnnotationInfo info,
-      boolean isStatic) {
+      String name, List<JType> argTypes, JType returnType, AnnotationInfo info, boolean isStatic) {
 
     return (isStatic ? "static " : "")
         + generatePrototype(
@@ -299,8 +295,8 @@ public class CodeGenerator {
   private String generateDefinition(
       String accessorName,
       String name,
-      Class<?>[] argTypes,
-      Class<?> returnType,
+      List<JType> argTypes,
+      JType returnType,
       AnnotationInfo info,
       boolean isStatic) {
 
@@ -320,13 +316,12 @@ public class CodeGenerator {
     // We initialize rv to NS_OK instead of NS_ERROR_* because loading NS_OK (0) uses
     // fewer instructions. We are guaranteed to set rv to the correct value later.
 
-    if (info.exceptionMode == AnnotationInfo.ExceptionMode.NSRESULT
-        && returnType.equals(void.class)) {
+    if (info.exceptionMode == AnnotationInfo.ExceptionMode.NSRESULT && returnType.is("void")) {
       def.append("    nsresult rv = NS_OK;\n" + "    ");
 
     } else if (info.exceptionMode == AnnotationInfo.ExceptionMode.NSRESULT) {
       // Non-void return type
-      final String resultArg = "a" + argTypes.length;
+      final String resultArg = "a" + argTypes.size();
       def.append(
           "    MOZ_ASSERT("
               + resultArg
@@ -353,7 +348,7 @@ public class CodeGenerator {
     }
 
     // Generate the call argument list.
-    for (int argIndex = 0; argIndex < argTypes.length; argIndex++) {
+    for (int argIndex = 0; argIndex < argTypes.size(); argIndex++) {
       def.append(", a").append(argIndex);
     }
 
@@ -367,13 +362,13 @@ public class CodeGenerator {
   }
 
   private static void appendParameterList(
-      final StringBuilder builder, final Class<?> genScope, final Class<?> paramTypes[]) {
+      final StringBuilder builder, final JType genScope, final List<JType> paramTypes) {
     builder.append("(");
 
-    final int maxParamIndex = paramTypes.length - 1;
+    final int maxParamIndex = paramTypes.size() - 1;
 
-    for (int i = 0; i < paramTypes.length; ++i) {
-      builder.append(Utils.getSimplifiedJavaClassName(genScope, paramTypes[i]));
+    for (int i = 0; i < paramTypes.size(); ++i) {
+      builder.append(Utils.getSimplifiedJavaClassName(genScope, paramTypes.get(i)));
       if (i < maxParamIndex) {
         builder.append(", ");
       }
@@ -388,17 +383,17 @@ public class CodeGenerator {
    * arguments to the native wrappers.
    */
   private static String generateJavaStyleMethodSignatureHint(
-      final Method method, final boolean isStatic) {
+      final JMember method, final boolean isStatic) {
     final StringBuilder builder = new StringBuilder("    // ");
 
     if (isStatic) {
       builder.append("static ");
     }
 
-    final Class<?> declaringClass = method.getDeclaringClass();
+    final JType declaringClass = method.getDeclaringClass();
 
     builder
-        .append(Utils.getSimplifiedJavaClassName(declaringClass, method.getReturnType()))
+        .append(Utils.getSimplifiedJavaClassName(declaringClass, method.getType()))
         .append(" ")
         .append(method.getName());
 
@@ -413,11 +408,10 @@ public class CodeGenerator {
    * constructors's Java signature. This is entirely for informational purposes to assist developers
    * with disambiguating arguments to the native wrappers.
    */
-  private static String generateJavaStyleConstructorSignatureHint(
-      final Constructor<?> constructor) {
+  private static String generateJavaStyleConstructorSignatureHint(final JMember constructor) {
     final StringBuilder builder = new StringBuilder("    // ");
 
-    final Class<?> declaringClass = constructor.getDeclaringClass();
+    final JType declaringClass = constructor.getDeclaringClass();
 
     builder.append(declaringClass.getSimpleName());
 
@@ -434,11 +428,11 @@ public class CodeGenerator {
    */
   public void generateMethod(AnnotatableEntity annotatedMethod) {
     // Unpack the tuple and extract some useful fields from the Method..
-    final Method method = annotatedMethod.getMethod();
+    final JMember method = annotatedMethod.getMember();
     final AnnotationInfo info = annotatedMethod.mAnnotationInfo;
     final String uniqueName = getUniqueMethodName(info.wrapperName);
-    final Class<?>[] argTypes = method.getParameterTypes();
-    final Class<?> returnType = method.getReturnType();
+    final List<JType> argTypes = method.getParameterTypes();
+    final JType returnType = method.getType();
 
     if (method.isSynthetic()) {
       return;
@@ -457,7 +451,7 @@ public class CodeGenerator {
 
     generateMember(info, method, uniqueName, returnType, argTypes);
 
-    final boolean isStatic = Utils.isStatic(method);
+    final boolean isStatic = method.isStatic();
 
     header.append(generateJavaStyleMethodSignatureHint(method, isStatic));
 
@@ -488,11 +482,11 @@ public class CodeGenerator {
    */
   public void generateNative(AnnotatableEntity annotatedMethod) {
     // Unpack the tuple and extract some useful fields from the Method..
-    final Method method = annotatedMethod.getMethod();
+    final JMember method = annotatedMethod.getMember();
     final AnnotationInfo info = annotatedMethod.mAnnotationInfo;
     final String uniqueName = getUniqueMethodName(info.wrapperName);
-    final Class<?>[] argTypes = method.getParameterTypes();
-    final Class<?> returnType = method.getReturnType();
+    final List<JType> argTypes = method.getParameterTypes();
+    final JType returnType = method.getType();
 
     // Sanity check
     if (info.exceptionMode != AnnotationInfo.ExceptionMode.ABORT
@@ -505,7 +499,7 @@ public class CodeGenerator {
               + "::"
               + uniqueName);
     }
-    if (info.dispatchTarget != AnnotationInfo.DispatchTarget.CURRENT && returnType != void.class) {
+    if (info.dispatchTarget != AnnotationInfo.DispatchTarget.CURRENT && !returnType.is("void")) {
       throw new IllegalStateException(
           "Must return void when not dispatching to current thread for native method "
               + clsName
@@ -539,14 +533,14 @@ public class CodeGenerator {
 
   private void generateNativeSignatureHint(
       AnnotationInfo info,
-      Member member,
+      JMember member,
       String uniqueName,
-      Class<?> returnType,
-      Class<?>[] argTypes) {
+      JType returnType,
+      List<JType> argTypes) {
     final StringBuilder hint =
         new StringBuilder("    // Suggested header signature for native method:\n    // ");
 
-    if (Utils.isStatic(member)) {
+    if (member.isStatic()) {
       hint.append("static ");
     }
 
@@ -555,10 +549,10 @@ public class CodeGenerator {
         .append(uniqueName)
         .append("(");
 
-    final int maxParamIndex = argTypes.length - 1;
+    final int maxParamIndex = argTypes.size() - 1;
 
-    for (int i = 0; i < argTypes.length; ++i) {
-      hint.append(Utils.getNativeParameterTypeHint(argTypes[i], info));
+    for (int i = 0; i < argTypes.size(); ++i) {
+      hint.append(Utils.getNativeParameterTypeHint(argTypes.get(i), info));
       if (i < maxParamIndex) {
         hint.append(", ");
       }
@@ -602,10 +596,10 @@ public class CodeGenerator {
    * @param annotatedField The annotated field to generate code for
    */
   public void generateField(AnnotatableEntity annotatedField) {
-    final Field field = annotatedField.getField();
+    final JMember field = annotatedField.getMember();
     final AnnotationInfo info = annotatedField.mAnnotationInfo;
     final String uniqueName = info.wrapperName;
-    final Class<?> type = field.getType();
+    final JType type = field.getType();
 
     // Handle various cases where we don't care about the field.
     if (field.isSynthetic()
@@ -625,19 +619,14 @@ public class CodeGenerator {
               + uniqueName);
     }
 
-    final boolean isStatic = Utils.isStatic(field);
-    final boolean isFinal = Utils.isFinal(field);
+    final boolean isStatic = field.isStatic();
+    final boolean isFinal = field.isFinal();
 
     if (!info.noLiteral
         && isStatic
         && isFinal
-        && (type.isPrimitive() || type.equals(String.class))) {
-      Object val = null;
-      try {
-        field.setAccessible(true);
-        val = field.get(null);
-      } catch (final IllegalAccessException e) {
-      }
+        && (type.isPrimitive() || type.is("java.lang.String"))) {
+      final Object val = field.getConstantValue();
 
       if (val != null && type.isPrimitive()) {
         // For static final primitive fields, we can use a "static constexpr" declaration.
@@ -652,7 +641,7 @@ public class CodeGenerator {
                 + "\n");
         return;
 
-      } else if (val != null && type.equals(String.class)) {
+      } else if (val != null && type.is("java.lang.String")) {
         final String nativeType = "char16_t";
 
         header.append("    static const " + nativeType + ' ' + info.wrapperName + "[];\n" + "\n");
@@ -674,9 +663,9 @@ public class CodeGenerator {
       // Fall back to using accessors if we encounter an exception.
     }
 
-    generateMember(info, field, uniqueName, type, EMPTY_CLASS_ARRAY);
+    generateMember(info, field, uniqueName, type, EMPTY_TYPES);
 
-    final Class<?>[] getterArgs = EMPTY_CLASS_ARRAY;
+    final List<JType> getterArgs = EMPTY_TYPES;
 
     header.append(
         "    "
@@ -701,11 +690,11 @@ public class CodeGenerator {
       return;
     }
 
-    final Class<?>[] setterArgs = new Class<?>[] {type};
+    final List<JType> setterArgs = Collections.singletonList(type);
 
     header.append(
         "    "
-            + generateDeclaration(info.wrapperName, setterArgs, void.class, info, isStatic)
+            + generateDeclaration(info.wrapperName, setterArgs, VoidType.INSTANCE, info, isStatic)
             + "\n"
             + "\n");
 
@@ -716,7 +705,7 @@ public class CodeGenerator {
                     + ">::Set",
                 info.wrapperName,
                 setterArgs,
-                void.class,
+                VoidType.INSTANCE,
                 info,
                 isStatic)
             + "\n"
@@ -730,12 +719,12 @@ public class CodeGenerator {
    */
   public void generateConstructor(AnnotatableEntity annotatedConstructor) {
     // Unpack the tuple and extract some useful fields from the Method..
-    final Constructor<?> method = annotatedConstructor.getConstructor();
+    final JMember method = annotatedConstructor.getMember();
     final AnnotationInfo info = annotatedConstructor.mAnnotationInfo;
     final String wrapperName = info.wrapperName.equals("<init>") ? "New" : info.wrapperName;
     final String uniqueName = getUniqueMethodName(wrapperName);
-    final Class<?>[] argTypes = method.getParameterTypes();
-    final Class<?> returnType = cls;
+    final List<JType> argTypes = method.getParameterTypes();
+    final JType returnType = cls;
 
     if (method.isSynthetic()) {
       return;

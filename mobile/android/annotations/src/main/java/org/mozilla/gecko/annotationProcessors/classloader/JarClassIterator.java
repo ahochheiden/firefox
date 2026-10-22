@@ -93,7 +93,11 @@ public class JarClassIterator implements Iterator<ClassWithOptions> {
         }
       }
 
-      lookAhead = new ClassWithOptions(ret, ret.getSimpleName(), ifdef);
+      lookAhead =
+          new ClassWithOptions(
+              org.mozilla.gecko.annotationProcessors.model.ReflectType.of(ret),
+              ret.getSimpleName(),
+              ifdef);
       return true;
     } catch (ClassNotFoundException e) {
       System.err.println("Unable to enumerate class: " + className + ". Corrupted jar file?");

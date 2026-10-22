@@ -16,6 +16,7 @@ import java.util.Iterator;
 import org.mozilla.gecko.annotationProcessors.classloader.AnnotatableEntity;
 import org.mozilla.gecko.annotationProcessors.classloader.ClassWithOptions;
 import org.mozilla.gecko.annotationProcessors.classloader.IterableJarLoadingURLClassLoader;
+import org.mozilla.gecko.annotationProcessors.model.JMember;
 import org.mozilla.gecko.annotationProcessors.utils.GeneratableElementIterator;
 
 /** Main annotation processor for generating JNI bindings. */
@@ -71,7 +72,17 @@ public class AnnotationProcessor {
       if (!annotatedClass.hasGenerated()) {
         continue;
       }
+      ret |= generateFiles(annotatedClass, QUALIFIER);
+    }
+    long e = System.currentTimeMillis();
+    System.out.println("Annotation processing complete in " + (e - s) + "ms");
 
+    System.exit(ret);
+  }
+
+  public static int generateFiles(final ClassWithOptions annotatedClass, final String QUALIFIER) {
+    int ret = 0;
+    {
       final String sourceFileName =
           QUALIFIER + File.separator + annotatedClass.generatedName + WRAPPERS_NAME + ".cpp";
       final String headerFileName =
@@ -156,10 +167,7 @@ public class AnnotationProcessor {
       ret |= writeOutputFile(headerFileName, headerFile);
       ret |= writeOutputFile(nativesFileName, nativesFile);
     }
-    long e = System.currentTimeMillis();
-    System.out.println("Annotation processing complete in " + (e - s) + "ms");
-
-    System.exit(ret);
+    return ret;
   }
 
   private static void generateClass(
@@ -178,12 +186,14 @@ public class AnnotationProcessor {
     // Iterate all annotated members in this class..
     while (methodIterator.hasNext()) {
       AnnotatableEntity aElementTuple = methodIterator.next();
-      switch (aElementTuple.mEntityType) {
+      final JMember member = aElementTuple.getMember();
+      switch (member.getKind()) {
         case METHOD:
-          generatorInstance.generateMethod(aElementTuple);
-          break;
-        case NATIVE:
-          generatorInstance.generateNative(aElementTuple);
+          if (member.isNative()) {
+            generatorInstance.generateNative(aElementTuple);
+          } else {
+            generatorInstance.generateMethod(aElementTuple);
+          }
           break;
         case FIELD:
           generatorInstance.generateField(aElementTuple);

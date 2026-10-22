@@ -4,18 +4,16 @@
 
 package org.mozilla.gecko.annotationProcessors.utils;
 
-import java.lang.annotation.Annotation;
-import java.lang.reflect.AnnotatedElement;
-import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Member;
-import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Iterator;
+import java.util.List;
 import org.mozilla.gecko.annotationProcessors.AnnotationInfo;
 import org.mozilla.gecko.annotationProcessors.classloader.AnnotatableEntity;
 import org.mozilla.gecko.annotationProcessors.classloader.ClassWithOptions;
+import org.mozilla.gecko.annotationProcessors.model.JMember;
+import org.mozilla.gecko.annotationProcessors.model.JType;
+import org.mozilla.gecko.annotationProcessors.model.WrapInfo;
 
 /**
  * Iterator over the methods in a given method list which have the WrappedJNIMethod annotation.
@@ -24,7 +22,7 @@ import org.mozilla.gecko.annotationProcessors.classloader.ClassWithOptions;
  */
 public class GeneratableElementIterator implements Iterator<AnnotatableEntity> {
   private final ClassWithOptions mClass;
-  private final Member[] mObjects;
+  private final JMember[] mObjects;
   private AnnotatableEntity mNextReturnValue;
   private int mElementIndex;
   private AnnotationInfo mClassInfo;
@@ -41,29 +39,18 @@ public class GeneratableElementIterator implements Iterator<AnnotatableEntity> {
   public GeneratableElementIterator(ClassWithOptions annotatedClass) {
     mClass = annotatedClass;
 
-    final Class<?> aClass = annotatedClass.wrappedClass;
-    // Get all the elements of this class as AccessibleObjects.
-    Member[] aMethods = aClass.getDeclaredMethods();
-    Member[] aFields = aClass.getDeclaredFields();
-    Member[] aCtors = aClass.getDeclaredConstructors();
-
-    // Shove them all into one buffer.
-    Member[] objs = new Member[aMethods.length + aFields.length + aCtors.length];
-
-    int offset = 0;
-    System.arraycopy(aMethods, 0, objs, 0, aMethods.length);
-    offset += aMethods.length;
-    System.arraycopy(aFields, 0, objs, offset, aFields.length);
-    offset += aFields.length;
-    System.arraycopy(aCtors, 0, objs, offset, aCtors.length);
+    final JType aClass = annotatedClass.wrappedClass;
+    final List<JMember> members = aClass.getDeclaredMembers();
+    final JMember[] objs = members.toArray(new JMember[members.size()]);
 
     // Sort the elements to ensure determinism.
-    Arrays.sort(objs, new AlphabeticAnnotatableEntityComparator<Member>());
+    Arrays.sort(objs, new AlphabeticAnnotatableEntityComparator());
     mObjects = objs;
 
     // Check for "Wrap ALL the things" flag.
-    for (Annotation annotation : aClass.getDeclaredAnnotations()) {
-      mClassInfo = buildAnnotationInfo(aClass, annotation);
+    final WrapInfo classWrap = aClass.getWrapInfo();
+    if (classWrap != null) {
+      mClassInfo = buildAnnotationInfo(Utils.getNativeName(aClass), classWrap);
       if (mClassInfo != null) {
         if (aClass.isEnum()) {
           // We treat "Wrap ALL the things" differently for enums. See the javadoc for
@@ -72,7 +59,6 @@ public class GeneratableElementIterator implements Iterator<AnnotatableEntity> {
         } else {
           mIterateEveryEntry = true;
         }
-        break;
       }
     }
 
@@ -83,9 +69,10 @@ public class GeneratableElementIterator implements Iterator<AnnotatableEntity> {
     findNextValue();
   }
 
-  private Class<?>[] getFilteredInnerClasses() {
+  private JType[] getFilteredInnerClasses() {
     // Go through all inner classes and see which ones we want to generate.
-    final Class<?>[] candidates = mClass.wrappedClass.getDeclaredClasses();
+    final List<JType> declared = mClass.wrappedClass.getDeclaredClasses();
+    final JType[] candidates = declared.toArray(new JType[declared.size()]);
     int count = 0;
 
     for (int i = 0; i < candidates.length; ++i) {
@@ -107,13 +94,13 @@ public class GeneratableElementIterator implements Iterator<AnnotatableEntity> {
    * @return Array of inner classes with generation options
    */
   public ClassWithOptions[] getInnerClasses() {
-    final Class<?>[] candidates = getFilteredInnerClasses();
+    final JType[] candidates = getFilteredInnerClasses();
     if (candidates == null) {
       return new ClassWithOptions[0];
     }
 
     int count = 0;
-    for (Class<?> candidate : candidates) {
+    for (JType candidate : candidates) {
       if (candidate != null) {
         count++;
       }
@@ -121,7 +108,7 @@ public class GeneratableElementIterator implements Iterator<AnnotatableEntity> {
 
     final ClassWithOptions[] ret = new ClassWithOptions[count];
     count = 0;
-    for (Class<?> candidate : candidates) {
+    for (JType candidate : candidates) {
       if (candidate != null) {
         ret[count++] =
             new ClassWithOptions(
@@ -141,77 +128,27 @@ public class GeneratableElementIterator implements Iterator<AnnotatableEntity> {
     return ret;
   }
 
-  private AnnotationInfo buildAnnotationInfo(AnnotatedElement element, Annotation annotation) {
-    Class<? extends Annotation> annotationType = annotation.annotationType();
-    final String annotationTypeName = annotationType.getName();
-    if (!annotationTypeName.equals("org.mozilla.gecko.annotation.WrapForJNI")) {
+  private AnnotationInfo buildAnnotationInfo(String defaultStubName, WrapInfo wrap) {
+    if (wrap.skip) {
+      mSkipCurrentEntry = true;
       return null;
     }
 
-    String stubName = null;
-    AnnotationInfo.ExceptionMode exceptionMode = null;
-    AnnotationInfo.CallingThread callingThread = null;
-    AnnotationInfo.DispatchTarget dispatchTarget = null;
-    boolean noLiteral = false;
-
-    try {
-      final Method skipMethod = annotationType.getDeclaredMethod("skip");
-      skipMethod.setAccessible(true);
-      if ((Boolean) skipMethod.invoke(annotation)) {
-        mSkipCurrentEntry = true;
-        return null;
-      }
-
-      // Determine the explicitly-given name of the stub to generate, if any.
-      final Method stubNameMethod = annotationType.getDeclaredMethod("stubName");
-      stubNameMethod.setAccessible(true);
-      stubName = (String) stubNameMethod.invoke(annotation);
-
-      final Method exceptionModeMethod = annotationType.getDeclaredMethod("exceptionMode");
-      exceptionModeMethod.setAccessible(true);
-      exceptionMode =
-          Utils.getEnumValue(
-              AnnotationInfo.ExceptionMode.class, (String) exceptionModeMethod.invoke(annotation));
-
-      final Method calledFromMethod = annotationType.getDeclaredMethod("calledFrom");
-      calledFromMethod.setAccessible(true);
-      callingThread =
-          Utils.getEnumValue(
-              AnnotationInfo.CallingThread.class, (String) calledFromMethod.invoke(annotation));
-
-      final Method dispatchToMethod = annotationType.getDeclaredMethod("dispatchTo");
-      dispatchToMethod.setAccessible(true);
-      dispatchTarget =
-          Utils.getEnumValue(
-              AnnotationInfo.DispatchTarget.class, (String) dispatchToMethod.invoke(annotation));
-
-      final Method noLiteralMethod = annotationType.getDeclaredMethod("noLiteral");
-      noLiteralMethod.setAccessible(true);
-      noLiteral = (Boolean) noLiteralMethod.invoke(annotation);
-
-    } catch (NoSuchMethodException e) {
-      System.err.println(
-          "Unable to find expected field on WrapForJNI annotation. Did the signature change?");
-      e.printStackTrace(System.err);
-      System.exit(3);
-    } catch (IllegalAccessException e) {
-      System.err.println(
-          "IllegalAccessException reading fields on WrapForJNI annotation. Seems the semantics of Reflection have changed...");
-      e.printStackTrace(System.err);
-      System.exit(4);
-    } catch (InvocationTargetException e) {
-      System.err.println(
-          "InvocationTargetException reading fields on WrapForJNI annotation. This really shouldn't happen.");
-      e.printStackTrace(System.err);
-      System.exit(5);
-    }
+    String stubName = wrap.stubName;
+    final AnnotationInfo.ExceptionMode exceptionMode =
+        Utils.getEnumValue(AnnotationInfo.ExceptionMode.class, wrap.exceptionMode);
+    final AnnotationInfo.CallingThread callingThread =
+        Utils.getEnumValue(AnnotationInfo.CallingThread.class, wrap.calledFrom);
+    final AnnotationInfo.DispatchTarget dispatchTarget =
+        Utils.getEnumValue(AnnotationInfo.DispatchTarget.class, wrap.dispatchTo);
 
     // If the method name was not explicitly given in the annotation generate one...
     if (stubName.isEmpty()) {
-      stubName = Utils.getNativeName(element);
+      stubName = defaultStubName;
     }
 
-    return new AnnotationInfo(stubName, exceptionMode, callingThread, dispatchTarget, noLiteral);
+    return new AnnotationInfo(
+        stubName, exceptionMode, callingThread, dispatchTarget, wrap.noLiteral);
   }
 
   /**
@@ -220,10 +157,11 @@ public class GeneratableElementIterator implements Iterator<AnnotatableEntity> {
    */
   private void findNextValue() {
     while (mElementIndex < mObjects.length) {
-      Member candidateElement = mObjects[mElementIndex];
+      JMember candidateElement = mObjects[mElementIndex];
       mElementIndex++;
-      for (Annotation annotation : ((AnnotatedElement) candidateElement).getDeclaredAnnotations()) {
-        AnnotationInfo info = buildAnnotationInfo((AnnotatedElement) candidateElement, annotation);
+      final WrapInfo wrap = candidateElement.getWrapInfo();
+      if (wrap != null) {
+        AnnotationInfo info = buildAnnotationInfo(Utils.getNativeName(candidateElement), wrap);
         if (info != null) {
           mNextReturnValue = new AnnotatableEntity(candidateElement, info);
           return;
@@ -261,24 +199,19 @@ public class GeneratableElementIterator implements Iterator<AnnotatableEntity> {
    * <p>Note that any additional members that should be wrapped may be explicitly annotated on a
    * case-by-case basis.
    */
-  private boolean isAnnotatedEnumField(final Member member) {
+  private boolean isAnnotatedEnumField(final JMember member) {
     if (!mIterateEnumValues) {
       return false;
     }
 
-    if (!Utils.isPublic(member)
-        || !Utils.isStatic(member)
-        || !Utils.isFinal(member)
-        || !(member instanceof Field)) {
+    if (!member.isPublic()
+        || !member.isStatic()
+        || !member.isFinal()
+        || member.getKind() != JMember.Kind.FIELD) {
       return false;
     }
 
-    final Class<?> enumClass = mClass.wrappedClass;
-
-    final Field field = (Field) member;
-    final Class<?> fieldClass = field.getType();
-
-    return enumClass.equals(fieldClass);
+    return mClass.wrappedClass.equals(member.getType());
   }
 
   @Override

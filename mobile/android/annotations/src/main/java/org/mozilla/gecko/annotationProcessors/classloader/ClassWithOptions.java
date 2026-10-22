@@ -4,12 +4,13 @@
 
 package org.mozilla.gecko.annotationProcessors.classloader;
 
+import org.mozilla.gecko.annotationProcessors.model.JType;
 import org.mozilla.gecko.annotationProcessors.utils.GeneratableElementIterator;
 
 /** Wrapper class holding a Class and associated generation options. */
 public class ClassWithOptions {
   /** The wrapped class. */
-  public final Class<?> wrappedClass;
+  public final JType wrappedClass;
 
   /** The generated name for this class. */
   public final String generatedName;
@@ -24,7 +25,7 @@ public class ClassWithOptions {
    * @param name The generated name for this class
    * @param ifdef The ifdef condition for conditional compilation
    */
-  public ClassWithOptions(Class<?> someClass, String name, String ifdef) {
+  public ClassWithOptions(JType someClass, String name, String ifdef) {
     wrappedClass = someClass;
     generatedName = name;
     this.ifdef = ifdef;

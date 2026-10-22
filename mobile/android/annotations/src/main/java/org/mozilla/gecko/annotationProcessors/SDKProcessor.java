@@ -24,6 +24,8 @@ import java.util.HashMap;
 import java.util.Locale;
 import org.mozilla.gecko.annotationProcessors.classloader.AnnotatableEntity;
 import org.mozilla.gecko.annotationProcessors.classloader.ClassWithOptions;
+import org.mozilla.gecko.annotationProcessors.model.ReflectMember;
+import org.mozilla.gecko.annotationProcessors.model.ReflectType;
 import org.mozilla.gecko.annotationProcessors.utils.Utils;
 
 /**
@@ -130,17 +132,19 @@ public class SDKProcessor {
     }
 
     public AnnotationInfo getAnnotationInfo(final Member member) throws ParseException {
-      String stubName = Utils.getNativeName(member);
+      String stubName = Utils.getNativeName(ReflectMember.of(member));
       AnnotationInfo.ExceptionMode mode = AnnotationInfo.ExceptionMode.ABORT;
       AnnotationInfo.CallingThread thread = AnnotationInfo.CallingThread.ANY;
       AnnotationInfo.DispatchTarget target = AnnotationInfo.DispatchTarget.CURRENT;
       boolean noLiteral = false;
       boolean isGeneric = false;
 
-      final String name = Utils.getMemberName(member);
+      final String name = Utils.getMemberName(ReflectMember.of(member));
       String annotation =
           mAnnotations.get(
-              name + (member instanceof Field ? ":" : "") + Utils.getSignature(member));
+              name
+                  + (member instanceof Field ? ":" : "")
+                  + Utils.getSignature(ReflectMember.of(member)));
       if (annotation == null) {
         // Match name without signature
         annotation = mAnnotations.get(name);
@@ -307,10 +311,12 @@ public class SDKProcessor {
   private static int getAPIVersion(Class<?> cls, Member m) {
     if (m instanceof Method || m instanceof Constructor) {
       return sApiLookup.getMethodVersion(
-          cls.getName().replace('.', '/'), Utils.getMemberName(m), Utils.getSignature(m));
+          cls.getName().replace('.', '/'),
+          Utils.getMemberName(ReflectMember.of(m)),
+          Utils.getSignature(ReflectMember.of(m)));
     } else if (m instanceof Field) {
       return sApiLookup.getFieldVersion(
-          Utils.getClassDescriptor(m.getDeclaringClass()), m.getName());
+          Utils.getClassDescriptor(ReflectType.of(m.getDeclaringClass())), m.getName());
     } else {
       throw new IllegalArgumentException("expected member to be Method, Constructor, or Field");
     }
@@ -357,7 +363,7 @@ public class SDKProcessor {
             "Skipping "
                 + m.getDeclaringClass().getName()
                 + "."
-                + Utils.getMemberName(m)
+                + Utils.getMemberName(ReflectMember.of(m))
                 + ", version "
                 + version
                 + " > "
@@ -373,7 +379,10 @@ public class SDKProcessor {
           // m is a field in a superclass that has been hidden by
           // a field with the same name in a subclass.
           System.out.println(
-              "Skipping " + Utils.getMemberName(m) + " from " + m.getDeclaringClass().getName());
+              "Skipping "
+                  + Utils.getMemberName(ReflectMember.of(m))
+                  + " from "
+                  + m.getDeclaringClass().getName());
           continue;
         }
       } catch (final NoSuchFieldException e) {
@@ -398,7 +407,7 @@ public class SDKProcessor {
         // Skip this member.
         continue;
       }
-      final AnnotatableEntity entity = new AnnotatableEntity(m, info);
+      final AnnotatableEntity entity = new AnnotatableEntity(ReflectMember.of(m), info);
 
       if (m instanceof Constructor) {
         generator.generateConstructor(entity);
@@ -428,14 +437,16 @@ public class SDKProcessor {
     String generatedName = getGeneratedName(clazz);
 
     CodeGenerator generator =
-        new CodeGenerator(new ClassWithOptions(clazz, generatedName, /* ifdef */ ""));
+        new CodeGenerator(
+            new ClassWithOptions(ReflectType.of(clazz), generatedName, /* ifdef */ ""));
 
     // Forward declaration for nested classes
     ClassWithOptions[] nestedClasses =
         clsInfo.mNestedClasses.stream()
             .map(
                 nestedClass ->
-                    new ClassWithOptions(nestedClass, getGeneratedName(nestedClass), null))
+                    new ClassWithOptions(
+                        ReflectType.of(nestedClass), getGeneratedName(nestedClass), null))
             .sorted((a, b) -> a.generatedName.compareTo(b.generatedName))
             .toArray(ClassWithOptions[]::new);
     generator.generateClasses(nestedClasses);
