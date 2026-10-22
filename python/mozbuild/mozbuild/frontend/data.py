@@ -1722,9 +1722,9 @@ class GeneratedFile(ContextDerived):
         self.force = force
 
         if self.config.substs.get("MOZ_WIDGET_TOOLKIT") == "android":
-            # In GeckoView builds, the gradle build is done during export to
-            # extract JNI wrapping details, so make sure generated Java and
-            # Android manifest files are created during pre-export.
+            # In GeckoView builds, generated Java and Android manifest files
+            # are created during pre-export so that export tier steps, such as
+            # the JNI wrapper generation, can read them.
             self.required_before_export = [
                 f
                 for f in self.outputs

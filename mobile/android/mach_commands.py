@@ -51,46 +51,6 @@ def android(command_context):
 
 @SubCommand(
     "android",
-    "export",
-    """Generate SDK bindings and GeckoView JNI wrappers used when building GeckoView.""",
-)
-@CommandArgument(
-    "inputs",
-    nargs="+",
-    help="config files, like [/path/to/ClassName-classes.txt]+",
-)
-@CommandArgument("args", nargs=argparse.REMAINDER)
-def export(command_context, inputs, args):
-    import itertools
-
-    def stem(input):
-        # Turn "/path/to/ClassName-classes.txt" into "ClassName".
-        return os.path.basename(input).rsplit("-classes.txt", 1)[0]
-
-    bindings_inputs = list(itertools.chain(*((input, stem(input)) for input in inputs)))
-    bindings_args = "-Pgenerate_sdk_bindings_args={}".format(";".join(bindings_inputs))
-
-    # Here rather than next to the SBOM, because this is the Gradle invocation
-    # the build already runs; sbom.json in the top-level moz.build depends on it.
-    sbom_tasks = []
-    if command_context.substs.get("MOZ_GENERATE_SBOM"):
-        sbom_tasks = ["geckoview:writeRuntimeDependencies"]
-
-    ret = gradle(
-        command_context,
-        command_context.substs["GRADLE_ANDROID_GENERATE_GENERATED_JNI_WRAPPERS_TASKS"]
-        + command_context.substs["GRADLE_ANDROID_GENERATE_SDK_BINDINGS_TASKS"]
-        + sbom_tasks
-        + [bindings_args]
-        + args,
-        verbose=True,
-    )
-
-    return ret
-
-
-@SubCommand(
-    "android",
     "api-lint",
     """Run Android api-lint.
 REMOVED/DEPRECATED: Use 'mach lint --linter android-api-lint'.""",

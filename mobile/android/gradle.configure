@@ -142,36 +142,6 @@ set_config(
 )
 
 
-@dependable
-def gradle_android_generate_sdk_bindings_tasks():
-    """Gradle tasks run by |mach android generate-sdk-bindings|."""
-    return [
-        "geckoview:generateSDKBindings",
-    ]
-
-
-set_config(
-    "GRADLE_ANDROID_GENERATE_SDK_BINDINGS_TASKS",
-    gradle_android_generate_sdk_bindings_tasks,
-)
-
-
-@depends(gradle_android_build_config)
-def gradle_android_generate_generated_jni_wrappers_tasks(build_config):
-    """Gradle tasks run by |mach android generate-generated-jni-wrappers|."""
-    return [
-        "geckoview:generateJNIWrappersForGenerated{geckoview.variant.name}".format(
-            geckoview=build_config.geckoview
-        ),
-    ]
-
-
-set_config(
-    "GRADLE_ANDROID_GENERATE_GENERATED_JNI_WRAPPERS_TASKS",
-    gradle_android_generate_generated_jni_wrappers_tasks,
-)
-
-
 @depends(gradle_android_build_config)
 def gradle_android_test_tasks(build_config):
     """Gradle tasks run by |mach android test|."""

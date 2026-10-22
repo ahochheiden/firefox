@@ -8,10 +8,6 @@ plugins {
 import groovy.json.JsonOutput
 import org.mozilla.conventions.WriteRuntimeDependencies
 
-// The SDK binding generation tasks depend on the JAR creation task of the
-// :annotations project.
-evaluationDependsOn(':annotations')
-
 android {
     buildToolsVersion = project.ext.buildToolsVersion
     compileSdk {
@@ -350,8 +346,8 @@ checkstyle {
     toolVersion = libs.versions.checkstyle.get()
 }
 
-// AGP creates the javac and bundleLibRuntimeToJar tasks after onVariants runs, so wire the
-// javadoc/checkstyle/JNI classpaths from the javac task's classpath (the legacy variant API's
+// AGP creates the javac tasks after onVariants runs, so wire the javadoc/checkstyle
+// classpaths from the javac task's classpath (the legacy variant API's
 // javaCompileProvider.classpath) here in afterEvaluate.
 afterEvaluate {
     def javacClasspath = { variantName ->
@@ -360,11 +356,6 @@ afterEvaluate {
     geckoviewVariantNames.each { variantName ->
         tasks.named("javadoc${variantName.capitalize()}").configure { classpath = javacClasspath(variantName) }
         tasks.named("checkstyle${variantName.capitalize()}").configure { classpath = javacClasspath(variantName) }
-    }
-
-    def jniVariantName = mozconfig.substs.GRADLE_ANDROID_GECKOVIEW_VARIANT_NAME
-    if (geckoviewVariantNames.contains(jniVariantName)) {
-        configureLibraryVariantWithJNIWrappers(jniVariantName, javacClasspath(jniVariantName), "Generated")
     }
 }
 
@@ -466,64 +457,6 @@ afterEvaluate {
             }
         }
     }
-}
-
-// Keep these lazy: eagerly touching androidComponents.sdkComponents at configuration time disrupts AGP's
-// variant/component creation (it breaks the `debug` publishing component above), and referencing it inside
-// the task's doFirst fails under the configuration cache. A script-level provider resolved at execution
-// time avoids both.
-def androidBootClasspath = provider {
-    androidComponents.sdkComponents.bootClasspath.get()*.asFile.findAll { it.name.startsWith('android.jar') }
-}
-
-def androidLintBindir = provider {
-    "${androidComponents.sdkComponents.sdkDirectory.get().asFile}/tools"
-}
-
-def bindingsDir = "${topobjdir}/widget/android/bindings"
-
-def generateSdkBindingsArgsProvider = project.provider { project.hasProperty('generate_sdk_bindings_args') ? project.generate_sdk_bindings_args : false }
-// There's nothing specific to the :geckoview project here -- this just needs to
-// be somewhere where the Android plugin is available so that we can fish the
-// path to "android.jar".
-tasks.register("generateSDKBindings", JavaExec) {
-    classpath project(':annotations').jar.archiveFile
-    classpath project(':annotations').compileJava.classpath
-    classpath project(':annotations').sourceSets.main.runtimeClasspath
-
-    mainClass = 'org.mozilla.gecko.annotationProcessors.SDKProcessor'
-
-    // Configure the arguments at evaluation-time, not at configuration-time.
-    doFirst {
-        // To use the lint APIs: "Lint must be invoked with the System property
-        // com.android.tools.lint.bindir pointing to the ANDROID_SDK tools directory".
-        systemProperty 'com.android.tools.lint.bindir', androidLintBindir.get()
-
-        // We only want to generate bindings for the main framework JAR,
-        // but not any of the additional android.test libraries.
-        args androidBootClasspath.get()
-        args 29
-        args bindingsDir
-
-        // From -Pgenerate_sdk_bindings_args=... on command line; missing in
-        // `android-gradle-dependencies` toolchain task.
-        if (generateSdkBindingsArgsProvider.get()) {
-            args generateSdkBindingsArgsProvider.get().split(';')
-        }
-    }
-
-    workingDir "${topsrcdir}/widget/android/bindings"
-
-    // The `annotations` inputs are already captured via `classpath`.  It's
-    // possible to be clever here and list inputs from the provided arguments,
-    // but using the input directory will make it easier to remove the argument
-    // passing entirely (in favour of crawling the directory directly).
-    inputs.dir("${topsrcdir}/widget/android/bindings")
-
-    outputs.dir("${topobjdir}/widget/android/bindings")
-
-    dependsOn project(':annotations').jar
-    dependsOn rootProject.verifyGleanVersion
 }
 
 // The published variant is the one the AAR brings into an application.
