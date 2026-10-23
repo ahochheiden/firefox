@@ -136,6 +136,40 @@ class TestCargoInvocation(unittest.TestCase):
         invocation = CargoInvocation.from_environ({"BUILD_VERBOSE_LOG": "0"})
         self.assertFalse(invocation.verbose)
 
+    def test_timings(self):
+        for environ, expected in (
+            ({"MACH": "1"}, True),
+            ({"MACH": "1", "NO_BUILDSTATUS_MESSAGES": "1"}, False),
+            ({"MACH": "1", "NO_BUILDSTATUS_MESSAGES": ""}, True),
+            ({}, False),
+        ):
+            with self.subTest(environ=environ):
+                self.assertIs(CargoInvocation.from_environ(environ).timings, expected)
+
+    def test_keep_going(self):
+        for makeflags, expected in (
+            ("k -j8 --jobserver-auth=3,4", True),
+            ("ks", True),
+            (" -j8 --jobserver-auth=3,4", False),
+            ("s -- k=1", False),
+            ("", False),
+        ):
+            with self.subTest(makeflags=makeflags):
+                invocation = CargoInvocation.from_environ({"MAKEFLAGS": makeflags})
+                self.assertIs(invocation.keep_going, expected)
+
+    def test_single_job(self):
+        for environ, expected in (
+            ({"MAKEFLAGS": "s"}, True),
+            ({"MAKEFLAGS": ""}, True),
+            ({"MAKEFLAGS": " -j8 --jobserver-auth=3,4"}, False),
+            ({"MAKEFLAGS": "s -j"}, False),
+            ({}, False),
+        ):
+            with self.subTest(environ=environ):
+                invocation = CargoInvocation.from_environ(environ)
+                self.assertIs(invocation.single_job, expected)
+
 
 ELIGIBLE = {"RUST_LTO_ELIGIBLE": "1"}
 
@@ -348,8 +382,9 @@ class TestComposeArgv(unittest.TestCase):
         argv = _argv(
             cmd,
             substs,
-            CargoInvocation(verbose=True, json_output=True, color="always"),
-            single_job=True,
+            CargoInvocation(
+                verbose=True, json_output=True, color="always", single_job=True
+            ),
         )
         self.assertEqual(
             argv[2 : argv.index("--lib")],
@@ -379,19 +414,43 @@ class TestComposeArgv(unittest.TestCase):
 
     def test_forced_j1_wins_over_cargoflags_j(self):
         # The explicit single job override must follow and override CARGOFLAGS.
-        argv = _argv(_cmd(), {"CARGO": "cargo", "CARGOFLAGS": "-j8"}, single_job=True)
+        argv = _argv(
+            _cmd(),
+            {"CARGO": "cargo", "CARGOFLAGS": "-j8"},
+            CargoInvocation(single_job=True),
+        )
         self.assertLess(argv.index("-j8"), argv.index("-j1"))
 
     def test_runtime_signals_positions(self):
         argv = _argv(
             _cmd(),
             {"CARGO": "cargo"},
-            timings=True,
-            keep_going=True,
-            single_job=True,
+            CargoInvocation(timings=True, keep_going=True, single_job=True),
         )
         self.assertEqual(argv[1:4], ["rustc", "--timings", "--keep-going"])
         self.assertLess(argv.index("-j1"), argv.index("--"))
+
+    def test_test_edge_skips_timings_and_keep_going(self):
+        argv = _argv(
+            _cmd(kind="test", names=("thing",)),
+            {"CARGO": "cargo"},
+            CargoInvocation(timings=True, keep_going=True, single_job=True),
+        )
+        self.assertEqual(
+            argv,
+            [
+                "cargo",
+                "test",
+                "--no-fail-fast",
+                "-p",
+                "thing",
+                "--features",
+                "mozilla-central-workspace-hack",
+                "--manifest-path",
+                "/src/toolkit/library/rust/Cargo.toml",
+                "-j1",
+            ],
+        )
 
     def test_custom_profile_library_gets_its_crate_type(self):
         argv = _argv(
