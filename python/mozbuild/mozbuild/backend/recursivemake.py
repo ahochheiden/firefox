@@ -1710,6 +1710,8 @@ class RecursiveMakeBackend(MakeBackend):
         listing = f"{scan}.txt"
         merge = mozpath.basename(repack.merge_stamp)
         stage = mozpath.basename(repack.stage_stamp)
+        locale_merge = mozpath.join("$(topobjdir)", repack.merge_tree)
+        base_merge = mozpath.dirname(locale_merge)
         installers = [f"{step}-{locale}" for step in repack.packaging]
         if installers:
             installers.append(f"installers-{locale}")
@@ -1726,7 +1728,7 @@ class RecursiveMakeBackend(MakeBackend):
         mk.add_statement(f"{listing}: {scan} ;")
         mk.create_rule([merge]).add_dependencies([listing]).add_commands([
             f"$(call py_action,l10n_merge {locale},--locale={locale} "
-            f"--config={config} --l10n-base=$(L10NBASEDIR) --target=$(BASE_MERGE))",
+            f"--config={config} --l10n-base=$(L10NBASEDIR) --target={base_merge})",
             "@$(TOUCH) $@",
         ])
         mk.create_rule([stage]).add_dependencies([
@@ -1735,7 +1737,7 @@ class RecursiveMakeBackend(MakeBackend):
         ]).add_commands([
             f"$(call py_action,l10n_stage {locale},--locale={locale} "
             "--manifest=$(DEPTH)/l10n-manifest.json "
-            f"--merge-tree=$(BASE_MERGE)/{locale} "
+            f"--merge-tree={locale_merge} "
             f"--dest={self._dist_path(repack.xpi_stage)} "
             "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) "
             f"--dep-file=$(MDDEPDIR)/{stage}.pp --dep-target={stage})",
@@ -1747,7 +1749,7 @@ class RecursiveMakeBackend(MakeBackend):
         mk.create_rule([f"chrome-{locale}"]).add_dependencies([merge]).add_commands([
             f"$(call py_action,l10n_stage {locale},--locale={locale} "
             "--manifest=$(DEPTH)/l10n-manifest.json "
-            f"--merge-tree=$(BASE_MERGE)/{locale} --dest=$(DIST)/bin "
+            f"--merge-tree={locale_merge} --dest=$(DIST)/bin "
             "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
         ])
         if installers:
@@ -1770,24 +1772,28 @@ class RecursiveMakeBackend(MakeBackend):
     def _add_locale_installer_rules(self, mk, repack, installers):
         locale = repack.locale
         stage = mozpath.basename(repack.stage_stamp)
+        locale_merge = mozpath.join("$(topobjdir)", repack.merge_tree)
+        metadata = mozpath.join("$(topobjdir)", repack.langpack_metadata)
+        includes = " ".join(f"--include={d}" for d in repack.langpack_includes)
         mk.create_rule([f"langpack-{locale}"]).add_dependencies([stage]).add_commands([
             f"$(call py_action,package_langpack {locale},--locale={locale} "
             f"--xpi-stage={self._dist_path(repack.xpi_stage)} "
-            "--metadata=$(LANGPACK_METADATA) "
+            f"--metadata={metadata} "
             "--app-version=$(MOZ_APP_VERSION) "
             "--max-app-ver=$(MOZ_APP_MAXVERSION) --app-name='$(MOZ_APP_DISPLAYNAME)' "
-            "--l10n-basedir='$(L10NBASEDIR)' $(addprefix --include=,$(PKG_ZIP_DIRS)))",
+            f"--l10n-basedir='$(L10NBASEDIR)' {includes})",
         ])
         mk.create_rule([f"repackage-zip-{locale}"]).add_dependencies([
             stage
         ]).add_commands([
             f"$(call py_action,l10n_repackage {locale},--locale={locale} "
-            "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
+            "--mach=$(topsrcdir)/mach "
+            f"--l10n-stage='{self._dist_path(repack.l10n_stage, '$(ABS_DIST)')}' "
             f"--xpi-stage='{self._dist_path(repack.xpi_stage, '$(ABS_DIST)')}' "
             "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
             "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
             "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
-            "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "
+            f"--real-locale-mergedir='{locale_merge}' "
             "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
             "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
             "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
