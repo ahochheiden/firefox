@@ -92,23 +92,12 @@ class TestCheckTests(unittest.TestCase):
                     "mozbuild.action.run_cargo",
                     "--spec",
                     spec,
-                    "--single-job",
                 ],
             ],
         )
         self.assertEqual(
             call.call_args_list[2].kwargs,
             {"cwd": mozpath.dirname(spec), "close_fds": False},
-        )
-
-    def test_check_tests_rust_jobserver(self):
-        spec = mozpath.join(self.tmp, ".cargo-tests-spec.json")
-        _, call, _ = self._run(
-            [], rust=[spec], environ={"MAKEFLAGS": "-j8 --jobserver-auth=fifo:/x"}
-        )
-        self.assertEqual(
-            call.call_args.args[0],
-            [sys.executable, "-m", "mozbuild.action.run_cargo", "--spec", spec],
         )
 
     def test_check_tests_wildcard_argument(self):

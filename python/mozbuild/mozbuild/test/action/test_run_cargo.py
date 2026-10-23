@@ -93,25 +93,14 @@ class TestRunCargo(unittest.TestCase):
         self.assertEqual(command.kind, "program")
         self.assertEqual(command.names, ("geckodriver",))
 
-    def test_forwards_runtime_signals(self):
-        spec = self._spec()
-        _, compose, _ = self._run([
-            "--spec",
-            spec,
-            "--single-job",
-            "--timings",
-            "--keep-going",
-        ])
-        self.assertEqual(compose.call_args.kwargs["single_job"], True)
-        self.assertEqual(compose.call_args.kwargs["timings"], True)
-        self.assertEqual(compose.call_args.kwargs["keep_going"], True)
-
     def test_invocation_comes_from_the_environment(self):
         spec = self._spec()
         environ = {
             "BUILD_VERBOSE_LOG": "1",
             "extra_rustflags": "-Wclippy::all",
             "CARGO_RUSTCFLAGS": "-Ctarget-cpu=native",
+            "MACH": "1",
+            "MAKEFLAGS": "k",
         }
         with mock.patch.dict(run_cargo.os.environ, environ, clear=True):
             _, compose, _ = self._run(["--spec", spec])
@@ -120,6 +109,9 @@ class TestRunCargo(unittest.TestCase):
         self.assertTrue(invocation.verbose)
         self.assertEqual(invocation.extra_rustflags, ("-Wclippy::all",))
         self.assertEqual(invocation.cargo_rustcflags, ("-Ctarget-cpu=native",))
+        self.assertTrue(invocation.timings)
+        self.assertTrue(invocation.keep_going)
+        self.assertTrue(invocation.single_job)
 
     def test_verbose_prints_the_command(self):
         spec = self._spec()
@@ -136,13 +128,6 @@ class TestRunCargo(unittest.TestCase):
         ) as printed:
             self._run(["--spec", spec])
         printed.assert_not_called()
-
-    def test_runtime_signals_default_off(self):
-        spec = self._spec()
-        _, compose, _ = self._run(["--spec", spec])
-        self.assertEqual(compose.call_args.kwargs["single_job"], False)
-        self.assertEqual(compose.call_args.kwargs["timings"], False)
-        self.assertEqual(compose.call_args.kwargs["keep_going"], False)
 
     def test_returncode_propagates(self):
         rc, _, _ = self._run(["--spec", self._spec()], returncode=17)
