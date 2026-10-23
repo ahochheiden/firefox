@@ -354,7 +354,10 @@ class TestRecursiveMakeBackend(BackendTester):
         return lines[start : end + 1]
 
     def test_locale_repacks(self):
-        env = self._consume("locale-repacks", RecursiveMakeBackend)
+        env = self._get_environment(
+            "locale-repacks", substs={"MOZ_PKG_LANGPACK_SUBDIRS": ["browser"]}
+        )
+        env = self._consume("locale-repacks", RecursiveMakeBackend, env=env)
         targets = "de.l10n-listing.txt de.merge.stamp de.stage.stamp chrome-de langpack-de repackage-zip-de installers-de"
         self.assertEqual(
             self._locale_repack_lines(env),
@@ -370,12 +373,13 @@ class TestRecursiveMakeBackend(BackendTester):
                 "de.merge.stamp: de.l10n-listing.txt",
                 "\t$(call py_action,l10n_merge de,--locale=de "
                 "--config=$(topsrcdir)/l10n.toml --l10n-base=$(L10NBASEDIR) "
-                "--target=$(BASE_MERGE))",
+                "--target=$(topobjdir)/merge-dir)",
                 "\t@$(TOUCH) $@",
                 "de.stage.stamp: de.merge.stamp $(DEPTH)/l10n-manifest.json",
                 "\t$(call py_action,l10n_stage de,--locale=de "
                 "--manifest=$(DEPTH)/l10n-manifest.json "
-                "--merge-tree=$(BASE_MERGE)/de --dest=$(DIST)/xpi-stage/locale-de "
+                "--merge-tree=$(topobjdir)/merge-dir/de "
+                "--dest=$(DIST)/xpi-stage/locale-de "
                 "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) "
                 "--dep-file=$(MDDEPDIR)/de.stage.stamp.pp --dep-target=de.stage.stamp)",
                 "\t@$(TOUCH) $@",
@@ -384,24 +388,24 @@ class TestRecursiveMakeBackend(BackendTester):
                 "chrome-de: de.merge.stamp",
                 "\t$(call py_action,l10n_stage de,--locale=de "
                 "--manifest=$(DEPTH)/l10n-manifest.json "
-                "--merge-tree=$(BASE_MERGE)/de --dest=$(DIST)/bin "
+                "--merge-tree=$(topobjdir)/merge-dir/de --dest=$(DIST)/bin "
                 "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
                 "langpack-de: de.stage.stamp",
                 "\t$(call py_action,package_langpack de,--locale=de "
                 "--xpi-stage=$(DIST)/xpi-stage/locale-de "
-                "--metadata=$(LANGPACK_METADATA) "
+                "--metadata=$(topobjdir)/merge-dir/de/langpack-metadata.ftl "
                 "--app-version=$(MOZ_APP_VERSION) "
                 "--max-app-ver=$(MOZ_APP_MAXVERSION) "
                 "--app-name='$(MOZ_APP_DISPLAYNAME)' --l10n-basedir='$(L10NBASEDIR)' "
-                "$(addprefix --include=,$(PKG_ZIP_DIRS)))",
+                "--include=chrome --include=localization --include=browser)",
                 "repackage-zip-de: de.stage.stamp",
                 "\t$(call py_action,l10n_repackage de,--locale=de "
-                "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
+                "--mach=$(topsrcdir)/mach --l10n-stage='$(ABS_DIST)/l10n-stage/de' "
                 "--xpi-stage='$(ABS_DIST)/xpi-stage/locale-de' "
                 "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
                 "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
                 "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
-                "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "
+                "--real-locale-mergedir='$(topobjdir)/merge-dir/de' "
                 "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
                 "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
                 "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
@@ -455,12 +459,12 @@ class TestRecursiveMakeBackend(BackendTester):
                 "langpack-de repackage-zip-de package-win32-installer-de "
                 "installers-de: IS_LANGUAGE_REPACK = 1",
                 "\t$(call py_action,l10n_repackage de,--locale=de "
-                "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
+                "--mach=$(topsrcdir)/mach --l10n-stage='$(ABS_DIST)/l10n-stage/de' "
                 "--xpi-stage='$(ABS_DIST)/xpi-stage/locale-de' "
                 "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
                 "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
                 "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
-                "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "
+                "--real-locale-mergedir='$(topobjdir)/merge-dir/de' "
                 "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
                 "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
                 "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "

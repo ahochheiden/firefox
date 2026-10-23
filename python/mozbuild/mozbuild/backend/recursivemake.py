@@ -1713,6 +1713,7 @@ class RecursiveMakeBackend(MakeBackend):
         listing = f"{scan}.txt"
         merge = f"{locale}.merge.stamp"
         stage = f"{locale}.stage.stamp"
+        base_merge = mozpath.join("$(topobjdir)", obj.relobjdir, "merge-dir")
         installers = []
         if obj.config.substs.get("MOZ_WIDGET_TOOLKIT") != "android":
             installers = [f"langpack-{locale}", f"repackage-zip-{locale}"]
@@ -1732,7 +1733,7 @@ class RecursiveMakeBackend(MakeBackend):
         mk.add_statement(f"{listing}: {scan} ;")
         mk.create_rule([merge]).add_dependencies([listing]).add_commands([
             f"$(call py_action,l10n_merge {locale},--locale={locale} "
-            f"--config={config} --l10n-base=$(L10NBASEDIR) --target=$(BASE_MERGE))",
+            f"--config={config} --l10n-base=$(L10NBASEDIR) --target={base_merge})",
             "@$(TOUCH) $@",
         ])
         mk.create_rule([stage]).add_dependencies([
@@ -1741,7 +1742,7 @@ class RecursiveMakeBackend(MakeBackend):
         ]).add_commands([
             f"$(call py_action,l10n_stage {locale},--locale={locale} "
             "--manifest=$(DEPTH)/l10n-manifest.json "
-            f"--merge-tree=$(BASE_MERGE)/{locale} "
+            f"--merge-tree={base_merge}/{locale} "
             f"--dest=$(DIST)/xpi-stage/locale-{locale} "
             "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) "
             f"--dep-file=$(MDDEPDIR)/{stage}.pp --dep-target={stage})",
@@ -1753,11 +1754,13 @@ class RecursiveMakeBackend(MakeBackend):
         mk.create_rule([f"chrome-{locale}"]).add_dependencies([merge]).add_commands([
             f"$(call py_action,l10n_stage {locale},--locale={locale} "
             "--manifest=$(DEPTH)/l10n-manifest.json "
-            f"--merge-tree=$(BASE_MERGE)/{locale} --dest=$(DIST)/bin "
+            f"--merge-tree={base_merge}/{locale} --dest=$(DIST)/bin "
             "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
         ])
         if installers:
-            self._add_locale_installer_rules(mk, locale, stage, installers)
+            self._add_locale_installer_rules(
+                obj, mk, locale, stage, installers, f"{base_merge}/{locale}"
+            )
         mk.create_rule([".PHONY"]).add_dependencies([
             scan,
             f"merge-{locale}",
@@ -1770,25 +1773,40 @@ class RecursiveMakeBackend(MakeBackend):
         )
         mk.dump(backend_file, removal_guard=False)
 
-    def _add_locale_installer_rules(self, mk, locale, stage, installers):
+    def _add_locale_installer_rules(
+        self, obj, mk, locale, stage, installers, locale_merge
+    ):
+        metadata = mozpath.join(
+            locale_merge,
+            obj.relsrcdir.replace("/locales", ""),
+            "langpack-metadata.ftl",
+        )
+        includes = " ".join(
+            f"--include={d}"
+            for d in (
+                "chrome",
+                "localization",
+                *obj.config.substs.get("MOZ_PKG_LANGPACK_SUBDIRS", []),
+            )
+        )
         mk.create_rule([f"langpack-{locale}"]).add_dependencies([stage]).add_commands([
             f"$(call py_action,package_langpack {locale},--locale={locale} "
             f"--xpi-stage=$(DIST)/xpi-stage/locale-{locale} "
-            "--metadata=$(LANGPACK_METADATA) "
+            f"--metadata={metadata} "
             "--app-version=$(MOZ_APP_VERSION) "
             "--max-app-ver=$(MOZ_APP_MAXVERSION) --app-name='$(MOZ_APP_DISPLAYNAME)' "
-            "--l10n-basedir='$(L10NBASEDIR)' $(addprefix --include=,$(PKG_ZIP_DIRS)))",
+            f"--l10n-basedir='$(L10NBASEDIR)' {includes})",
         ])
         mk.create_rule([f"repackage-zip-{locale}"]).add_dependencies([
             stage
         ]).add_commands([
             f"$(call py_action,l10n_repackage {locale},--locale={locale} "
-            "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
+            f"--mach=$(topsrcdir)/mach --l10n-stage='$(ABS_DIST)/l10n-stage/{locale}' "
             f"--xpi-stage='$(ABS_DIST)/xpi-stage/locale-{locale}' "
             "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
             "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
             "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
-            "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "
+            f"--real-locale-mergedir='{locale_merge}' "
             "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
             "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
             "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
