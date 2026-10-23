@@ -12,13 +12,6 @@ import mozpack.path as mozpath
 from mozfile import json
 
 
-def _single_job(environ):
-    return not any(
-        word.startswith("--jobserver") or word == "-j"
-        for word in environ.get("MAKEFLAGS", "").split()
-    )
-
-
 def run_test(test):
     if missing := [
         p for p in (test["argv"][0], *test["depends"]) if not os.path.exists(p)
@@ -44,14 +37,7 @@ def run_test(test):
 
 def run_rust_tests(spec):
     return subprocess.call(
-        [
-            sys.executable,
-            "-m",
-            "mozbuild.action.run_cargo",
-            "--spec",
-            spec,
-            *(["--single-job"] if _single_job(os.environ) else []),
-        ],
+        [sys.executable, "-m", "mozbuild.action.run_cargo", "--spec", spec],
         cwd=mozpath.dirname(spec),
         close_fds=False,
     )

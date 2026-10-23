@@ -219,12 +219,17 @@ class CargoInvocation:
     cargo_extra_flags: tuple = ()
     rustc_bootstrap: str = ""
     test_crates: tuple = ()
+    timings: bool = False
+    keep_going: bool = False
+    single_job: bool = False
 
     @classmethod
     def from_environ(cls, environ):
         color = ""
         if _bool(environ.get("MACH_STDOUT_ISATTY")):
             color = "never" if _bool(environ.get("NO_ANSI")) else "always"
+        makeflags = environ.get("MAKEFLAGS")
+        make_switches = f"-{makeflags or ''}".split()[0]
         return cls(
             verbose=_bool(environ.get("BUILD_VERBOSE_LOG")),
             color=color,
@@ -233,6 +238,15 @@ class CargoInvocation:
             cargo_extra_flags=tuple(_as_args(environ.get("CARGO_EXTRA_FLAGS"))),
             rustc_bootstrap=environ.get("RUSTC_BOOTSTRAP") or "",
             test_crates=tuple((environ.get(TEST_SELECTION_ENV) or "").split()),
+            timings=bool(environ.get("MACH"))
+            and not environ.get("NO_BUILDSTATUS_MESSAGES"),
+            keep_going="k" in make_switches,
+            # Limit Cargo to one job when Make is limited to one job.
+            single_job=makeflags is not None
+            and not any(
+                flag == "-j" or flag.startswith("--jobserver")
+                for flag in makeflags.split()
+            ),
         )
 
 
@@ -662,14 +676,11 @@ def compose_cargo_build_edge_argv(
     cmd,
     substs,
     invocation,
-    timings=False,
-    keep_going=False,
-    single_job=False,
     workspace_hack=True,
 ):
     substs = _cargo_config(substs)
     cargo = substs.get("CARGO")
-    build_flags = _cargo_build_flags(cmd, substs, invocation, single_job)
+    build_flags = _cargo_build_flags(cmd, substs, invocation, invocation.single_job)
     extra = list(invocation.cargo_extra_flags)
 
     if cmd.kind == "test":
@@ -687,9 +698,10 @@ def compose_cargo_build_edge_argv(
 
     argv = [cargo, "rustc"]
 
-    if timings:
+    # Rust build edges forward timing and keep-going signals. Test edges do not.
+    if invocation.timings:
         argv.append("--timings")
-    if keep_going:
+    if invocation.keep_going:
         argv.append("--keep-going")
 
     argv.extend(build_flags)

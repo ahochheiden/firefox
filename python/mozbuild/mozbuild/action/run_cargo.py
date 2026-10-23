@@ -148,16 +148,6 @@ def main(argv):
         type=Path,
         help="Path to the Cargo command spec of the Rust build edge to run.",
     )
-    # These flags vary per invocation and are not stored in the edge spec.
-    parser.add_argument(
-        "--timings", action="store_true", help="Pass --timings to Cargo."
-    )
-    parser.add_argument(
-        "--keep-going", action="store_true", help="Pass --keep-going to Cargo."
-    )
-    parser.add_argument(
-        "--single-job", action="store_true", help="Limit Cargo to one job."
-    )
     args = parser.parse_args(argv)
 
     command, substs, topsrcdir, topobjdir = load_cargo_spec(
@@ -178,9 +168,6 @@ def main(argv):
         command,
         substs,
         invocation,
-        timings=args.timings,
-        keep_going=args.keep_going,
-        single_job=args.single_job,
         workspace_hack=workspace_hack,
     )
     if invocation.verbose:

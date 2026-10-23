@@ -11,13 +11,9 @@ normalize_sep = $(1)
 endif
 
 # The + prefix preserves jobserver file descriptors. Omit it for `make -n`.
-# Pass --single-job when Make is limited to one job.
 define RUN_CARGO_ACTION
-$(if $(findstring n,$(firstword -$(MAKEFLAGS))),,+)$(PYTHON3) -m mozbuild.action.run_cargo --spec $(1) $(if $(filter --jobserver% -j,$(MAKEFLAGS)),,--single-job) $(2)
+$(if $(findstring n,$(firstword -$(MAKEFLAGS))),,+)$(PYTHON3) -m mozbuild.action.run_cargo --spec $(1)
 endef
-
-# Rust build edges forward timing and keep-going signals. Test edges do not.
-cargo_action_rustc_flags = $(if $(BUILDSTATUS),--timings) $(if $(findstring k,$(firstword -$(MAKEFLAGS))),--keep-going)
 
 define make_default_rule
 $(1):
@@ -64,7 +60,7 @@ ifdef RUST_LIBRARY_FILE
 # build.
 force-cargo-library-build:
 	$(call BUILDSTATUS,START_Rust $(notdir $(RUST_LIBRARY_FILE)))
-	$(call RUN_CARGO_ACTION,.cargo-library-spec.json,$(cargo_action_rustc_flags))
+	$(call RUN_CARGO_ACTION,.cargo-library-spec.json)
 	$(call BUILDSTATUS,END_Rust $(notdir $(RUST_LIBRARY_FILE)))
 
 $(eval $(call make_cargo_rule,$(RUST_LIBRARY_FILE),force-cargo-library-build,$(CARGO_LIBRARY_DEPS)))
@@ -82,7 +78,7 @@ ifdef HOST_RUST_LIBRARY_FILE
 
 force-cargo-host-library-build:
 	$(call BUILDSTATUS,START_Rust $(notdir $(HOST_RUST_LIBRARY_FILE)))
-	$(call RUN_CARGO_ACTION,.cargo-host-library-spec.json,$(cargo_action_rustc_flags))
+	$(call RUN_CARGO_ACTION,.cargo-host-library-spec.json)
 	$(call BUILDSTATUS,END_Rust $(notdir $(HOST_RUST_LIBRARY_FILE)))
 
 $(eval $(call make_cargo_rule,$(HOST_RUST_LIBRARY_FILE),force-cargo-host-library-build,$(CARGO_HOST_LIBRARY_DEPS)))
@@ -93,7 +89,7 @@ ifdef RUST_PROGRAMS
 
 force-cargo-program-build: $(CARGO_PROGRAM_DEPS)
 	$(call BUILDSTATUS,START_Rust $(RUST_CARGO_PROGRAMS))
-	$(call RUN_CARGO_ACTION,.cargo-program-spec.json,$(cargo_action_rustc_flags))
+	$(call RUN_CARGO_ACTION,.cargo-program-spec.json)
 	$(call BUILDSTATUS,END_Rust $(RUST_CARGO_PROGRAMS))
 
 $(foreach RUST_PROGRAM,$(RUST_PROGRAMS), $(eval $(call make_cargo_rule,$(RUST_PROGRAM),force-cargo-program-build,$(CARGO_PROGRAM_DEPS))))
@@ -104,7 +100,7 @@ ifdef HOST_RUST_PROGRAMS
 
 force-cargo-host-program-build:
 	$(call BUILDSTATUS,START_Rust $(HOST_RUST_CARGO_PROGRAMS))
-	$(call RUN_CARGO_ACTION,.cargo-host-program-spec.json,$(cargo_action_rustc_flags))
+	$(call RUN_CARGO_ACTION,.cargo-host-program-spec.json)
 	$(call BUILDSTATUS,END_Rust $(HOST_RUST_CARGO_PROGRAMS))
 
 $(foreach HOST_RUST_PROGRAM,$(HOST_RUST_PROGRAMS), $(eval $(call make_cargo_rule,$(HOST_RUST_PROGRAM),force-cargo-host-program-build,$(CARGO_HOST_PROGRAM_DEPS))))
