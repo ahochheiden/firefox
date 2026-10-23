@@ -1715,11 +1715,7 @@ class RecursiveMakeBackend(MakeBackend):
         installers = [f"{step}-{locale}" for step in repack.packaging]
         if installers:
             installers.append(f"installers-{locale}")
-        targets = [listing, merge, stage, f"chrome-{locale}", *installers]
-
         mk = Makefile()
-        mk.add_statement(f"{' '.join(targets)}: AB_CD = {locale}")
-        mk.add_statement(f"{' '.join(targets)}: IS_LANGUAGE_REPACK = 1")
         mk.create_rule([scan]).add_commands([
             f"$(call py_action,l10n_listing {locale},--locale={locale} "
             f"--config={config} --l10n-base=$(L10NBASEDIR) --output={listing} "
