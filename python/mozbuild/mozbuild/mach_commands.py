@@ -2920,8 +2920,22 @@ def _run_desktop(
 )
 def buildsymbols(command_context):
     """Produce a package of debug symbols suitable for use with Breakpad."""
-    return command_context._run_make(
-        directory=".", target="buildsymbols", ensure_exit_code=False
+    substs = command_context.substs
+    append_env = build_environment(command_context.mozconfig["make_extra"], substs, {})
+    environ = {**os.environ, **append_env}
+    if not (environ.get("MOZ_AUTOMATION") or substs.get("MOZ_AUTOMATION")) and (
+        substs.get("MOZ_CRASHREPORTER") or environ.get("MOZ_ENABLE_FULL_SYMBOLS")
+    ):
+        if status := command_context._mach_context.commands.dispatch(
+            "build", command_context._mach_context, what=["syms"]
+        ):
+            return status
+    return command_context.run_process(
+        [substs["PYTHON3"], "-m", "mozbuild.action.package_symbols"],
+        cwd=command_context.topobjdir,
+        append_env=append_env,
+        pass_thru=True,
+        ensure_exit_code=False,
     )
 
 

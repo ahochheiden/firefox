@@ -58,15 +58,6 @@ default all::
 
 include $(topsrcdir)/config/rules.mk
 
-ifndef MOZ_AUTOMATION
-ifneq (,$(MOZ_CRASHREPORTER)$(MOZ_ENABLE_FULL_SYMBOLS))
-buildsymbols: recurse_syms
-endif
-endif
-
-buildsymbols:
-	$(call py_action,package_symbols)
-
 ifdef JS_STANDALONE
 # Delegate js-specific rules to js
 install:
