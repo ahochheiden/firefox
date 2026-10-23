@@ -84,18 +84,21 @@ class _Installer(NamedTuple):
     package_name: Optional[str]
 
 
-def _windows_installer(
+def windows_installer(
     *,
     paths: PackagePaths,
     package: str,
     stub_installer: bool,
     automation: bool,
+    config_dir: str = "instgen",
 ) -> int:
     substs = buildconfig.substs
     topsrcdir = buildconfig.topsrcdir
     app = substs["MOZ_BUILD_APP"]
     installer_srcdir = mozpath.join(topsrcdir, app, "installer", "windows")
-    config_dir = Path(buildconfig.topobjdir) / app / "installer" / "windows" / "instgen"
+    config_path = (
+        Path(buildconfig.topobjdir) / app / "installer" / "windows" / config_dir
+    )
 
     makensis = substs["MAKENSISU"]
     makensis_flags = shlex.split(substs.get("MAKENSISU_FLAGS", ""))
@@ -125,12 +128,12 @@ def _windows_installer(
         )
     for installer in installers:
         if rc := nsis_build.nsis_build(
-            config_dir=config_dir,
+            config_dir=config_path,
             nsi=installer.nsi,
             makensis=makensis,
             makensis_flags=makensis_flags,
             buildid_header=buildid_header,
-            output=str(config_dir / installer.setupexe),
+            output=str(config_path / installer.setupexe),
         ):
             return rc
 
@@ -144,7 +147,7 @@ def _windows_installer(
         repackage_installer(
             topsrcdir=topsrcdir,
             tag=mozpath.join(installer_srcdir, installer.tag),
-            setupexe=str(config_dir / installer.setupexe),
+            setupexe=str(config_path / installer.setupexe),
             package=installer.package,
             output=installer.output,
             package_name=installer.package_name,
@@ -490,7 +493,7 @@ def package_application(
 
     if installer and substs.get("OS_ARCH") == "WINNT" and pkg_format == "ZIP":
         _step("installer")
-        if rc := _windows_installer(
+        if rc := windows_installer(
             paths=paths,
             package=mozpath.join(dist, paths.package),
             stub_installer=stub_installer,

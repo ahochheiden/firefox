@@ -1816,8 +1816,7 @@ class RecursiveMakeBackend(MakeBackend):
             mk.create_rule([f"package-win32-installer-{locale}"]).add_dependencies([
                 f"repackage-zip-{locale}"
             ]).add_commands([
-                f"$(MAKE) -C ../installer/windows CONFIG_DIR=l10ngen/{locale} "
-                f"ZIP_IN='$(ZIP_OUT)' AB_CD={locale} installer"
+                f"$(call py_action,l10n_installer {locale},--locale={locale})"
             ])
         # This is a generic target that will make a langpack, repack ZIP (+tarball)
         # builds, and repack an installer if applicable. It is called from the

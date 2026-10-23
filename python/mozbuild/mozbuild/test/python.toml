@@ -17,6 +17,8 @@ subsuite = "mozbuild"
 
 ["action/test_html_fragment_preprocessor.py"]
 
+["action/test_l10n_installer.py"]
+
 ["action/test_l10n_listing.py"]
 
 ["action/test_l10n_merge.py"]
