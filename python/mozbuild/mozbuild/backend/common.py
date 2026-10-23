@@ -117,6 +117,14 @@ def add_preprocess_entry(
     )
 
 
+def _package_configured(mode):
+    return lambda substs: (
+        "mozbuild.action.package_configured",
+        f"--mode={mode}",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    )
+
+
 TARGET_ACTIONS = {
     "package-tests": lambda substs: (
         "mozbuild.action.package_tests",
@@ -128,14 +136,14 @@ TARGET_ACTIONS = {
         "mozbuild.action.package_generated_sources",
     ),
     "check": lambda substs: ("mozbuild.action.check_tests",),
-    "package": lambda substs: (
-        "mozbuild.action.package_configured",
-        "--mode=package",
-        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
-    ),
+    "package": _package_configured("package"),
     "upload": lambda substs: (
         "mozbuild.action.package_upload",
         f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    ),
+    "stage-package": _package_configured("stage"),
+    "install": lambda substs: (
+        None if substs.get("JS_STANDALONE") else _package_configured("install")(substs)
     ),
 }
 

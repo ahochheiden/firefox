@@ -205,6 +205,8 @@ def build(
     there are build actions not captured by either. If things don't appear to
     be rebuilding, perform a vanilla `mach build` to rebuild the world.
     """
+    from mozbuild.backend.common import TARGET_ACTIONS
+    from mozbuild.base import build_environment
     from mozbuild.controller.building import BuildDriver
 
     command_context.log_manager.enable_all_structured_loggers()
@@ -340,14 +342,22 @@ def build(
             if status != 0:
                 return status
 
+            if verbose:
+                append_env["BUILD_VERBOSE_LOG"] = "1"
             # Packaging the instrumented build is required to get the jarlog
             # data.
-            status = instr._run_make(
-                directory=".",
-                target="package",
-                silent=not verbose,
+            status = instr.run_process(
+                [
+                    instr.substs["PYTHON3"],
+                    "-m",
+                    *TARGET_ACTIONS["package"](instr.substs),
+                ],
+                cwd=instr.topobjdir,
+                append_env=build_environment(
+                    instr.mozconfig["make_extra"], instr.substs, append_env
+                ),
+                log_name="package",
                 ensure_exit_code=False,
-                append_env=append_env,
             )
             if status != 0:
                 return status

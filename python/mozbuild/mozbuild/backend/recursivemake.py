@@ -1087,16 +1087,12 @@ class RecursiveMakeBackend(MakeBackend):
             rule.add_dependencies([f"install-{manifest}"])
 
         substs = {**self.environment.substs, "MOZ_UI_LOCALE": "$(AB_CD)"}
-        targets = (
-            "package-tests",
-            "buildsymbols",
-            "uploadsymbols",
-            "package-generated-sources",
-            "check",
-        )
-        root_deps_mk.create_rule([".PHONY"]).add_dependencies(targets)
-        for target in targets:
-            module, *args = TARGET_ACTIONS[target](substs)
+        actions = dict(TARGET_ACTIONS)
+        if substs.get("JS_STANDALONE"):
+            del actions["install"]
+        root_deps_mk.create_rule([".PHONY"]).add_dependencies(actions)
+        for target, action in actions.items():
+            module, *args = action(substs)
             root_deps_mk.create_rule([target]).add_commands([
                 f"$(call py_action,{module.rpartition('.')[2]},{' '.join(args)})"
             ])

@@ -1214,7 +1214,7 @@ class TestRecursiveMakeBackend(BackendTester):
             self._target_action_rules(env),
             [
                 ".PHONY: package-tests buildsymbols uploadsymbols "
-                "package-generated-sources check",
+                "package-generated-sources check package upload stage-package install",
                 "package-tests:",
                 "\t$(call py_action,package_tests,--ab-cd=$(AB_CD))",
                 "buildsymbols:",
@@ -1225,12 +1225,30 @@ class TestRecursiveMakeBackend(BackendTester):
                 "\t$(call py_action,package_generated_sources,)",
                 "check:",
                 "\t$(call py_action,check_tests,)",
+                "package:",
+                "\t$(call py_action,package_configured,--mode=package --ab-cd=$(AB_CD))",
+                "upload:",
+                "\t$(call py_action,package_upload,--ab-cd=$(AB_CD))",
+                "stage-package:",
+                "\t$(call py_action,package_configured,--mode=stage --ab-cd=$(AB_CD))",
+                "install:",
+                "\t$(call py_action,package_configured,--mode=install --ab-cd=$(AB_CD))",
                 "ifndef MOZ_AUTOMATION",
                 "ifneq (,$(MOZ_CRASHREPORTER)$(MOZ_ENABLE_FULL_SYMBOLS))",
                 "buildsymbols: recurse_syms",
                 "endif",
                 "endif",
             ],
+        )
+
+    def test_target_actions_js_standalone(self):
+        env = self._get_environment("stub0", substs={"JS_STANDALONE": "1"})
+        env = self._consume("stub0", RecursiveMakeBackend, env=env)
+
+        self.assertEqual(
+            self._target_action_rules(env)[0],
+            ".PHONY: package-tests buildsymbols uploadsymbols "
+            "package-generated-sources check package upload stage-package",
         )
 
     def test_ipdl_sources(self):
