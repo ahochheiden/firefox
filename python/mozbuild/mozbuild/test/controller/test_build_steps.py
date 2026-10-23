@@ -60,13 +60,27 @@ class TestSelectBuildSteps(unittest.TestCase):
             (["stage-package"], []),
         )
 
-    def test_select_build_steps_packaging_target_js_standalone(self):
+    def test_select_build_steps_install_js_standalone(self):
+        with self.assertRaisesRegex(ValueError, "mach build mozjs-install"):
+            select_build_steps(["install"], {"JS_STANDALONE": True})
+
+    def test_select_build_steps_mozjs_install(self):
         self.assertEqual(
-            select_build_steps(
-                ["install"], {"JS_STANDALONE": True, "MOZ_UI_LOCALE": "en-US"}
-            ),
-            ([], ["install"]),
+            select_build_steps(["mozjs-install"], {"JS_STANDALONE": True}),
+            (["mozjs-install"], ["default"]),
         )
+
+    def test_select_build_steps_mozjs_install_target(self):
+        self.assertEqual(
+            select_build_steps(["mozjs-install", "export"], {"JS_STANDALONE": True}),
+            (["mozjs-install"], ["export"]),
+        )
+
+    def test_select_build_steps_mozjs_install_disabled(self):
+        with self.assertRaisesRegex(
+            ValueError, "Not enabled in this build: mozjs-install"
+        ):
+            select_build_steps(["mozjs-install"], {})
 
     def test_select_build_steps_requested_disabled(self):
         with self.assertRaisesRegex(ValueError, "Not enabled in this build: artifact"):
@@ -170,6 +184,12 @@ class TestBuildStepCommand(unittest.TestCase):
                 "--mode=install",
                 "--ab-cd=de",
             ],
+        )
+
+    def test_build_step_command_mozjs_install(self):
+        self.assertEqual(
+            self._command({}, step="mozjs-install"),
+            ["python3", "-m", "mozbuild.action.mozjs_install"],
         )
 
     def test_build_step_command_package_compare(self):

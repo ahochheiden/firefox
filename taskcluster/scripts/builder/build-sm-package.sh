@@ -35,7 +35,7 @@ if [ $status -eq 0 ]; then
         set -e
         cd ./mozjs-*
         INSTALL_DIR=$WORK/sm-install
-        MOZCONFIG=mozconfig.autospider DESTDIR=$INSTALL_DIR $PYTHON3 mach build install
+        MOZCONFIG=mozconfig.autospider DESTDIR=$INSTALL_DIR $PYTHON3 mach build mozjs-install
         prefix=$INSTALL_DIR$(pwd -P)/obj-spider/dist
         v=$(sed -n '/^[0-9]/{s/\.[0-9.]*//p;q}' config/milestone.txt)
         major=${v%%[ab]*}

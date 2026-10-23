@@ -192,10 +192,9 @@ TARGET_ACTIONS = {
         f"--ab-cd={substs['MOZ_UI_LOCALE']}",
     ),
     "stage-package": _package_configured("stage"),
-    "install": lambda substs: (
-        None if substs.get("JS_STANDALONE") else _package_configured("install")(substs)
-    ),
+    "install": _package_configured("install"),
     "package-compare": lambda substs: ("mozbuild.action.package_compare",),
+    "mozjs-install": lambda substs: ("mozbuild.action.mozjs_install",),
 }
 
 

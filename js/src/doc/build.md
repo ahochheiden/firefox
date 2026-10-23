@@ -129,6 +129,20 @@ ac_add_options --disable-debug
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-opt-@CONFIG_GUESS@
 ```
 
+## Installing
+
+Build and install the library, headers, `pkg-config` file, `js-config` script
+and shell under the configured `--prefix`:
+
+```console
+$ DESTDIR=/tmp/stage ./mach build mozjs-install
+```
+
+`DESTDIR` is optional and is prepended to every installed path. Run the
+command with the same `MOZCONFIG` as the build, or from inside the objdir for a
+build configured with `js/src/configure`. In a source package, `./mach` run
+from the top directory without either uses the package's own `mozconfig`.
+
 ## SpiderMonkey on Android aarch64
 
 ### Building SpiderMonkey on Android

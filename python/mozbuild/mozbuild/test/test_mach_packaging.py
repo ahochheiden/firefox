@@ -198,14 +198,17 @@ class TestInstallCommand(unittest.TestCase):
 
     def test_js_standalone(self):
         context = _context({**_SUBSTS, "JS_STANDALONE": "1"})
-        context._run_make.return_value = 0
-        with self._desktop():
-            with _routed() as calls:
-                rc = mach_commands.install(context)
+        dispatch = context._mach_context.commands.dispatch
+        dispatch.return_value = 0
+        with self._desktop(), _routed() as calls:
+            rc = mach_commands.install(context)
 
         self.assertEqual(rc, 0)
         self.assertEqual(calls["application"].call_count, 0)
-        self.assertEqual(context._run_make.call_args.kwargs["target"], "install")
+        self.assertEqual(context._run_make.call_count, 0)
+        dispatch.assert_called_once_with(
+            "build", context._mach_context, what=["mozjs-install"]
+        )
 
     def test_destdir(self):
         seen = {}

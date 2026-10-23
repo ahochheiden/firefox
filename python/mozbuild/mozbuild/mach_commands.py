@@ -1884,8 +1884,8 @@ def install(command_context, **kwargs):
 
         ret = verify_ios_device(command_context, install=True, **kwargs) == 0
     elif command_context.substs.get("JS_STANDALONE"):
-        ret = command_context._run_make(
-            directory=".", target="install", ensure_exit_code=False
+        ret = command_context._mach_context.commands.dispatch(
+            "build", command_context._mach_context, what=["mozjs-install"]
         )
     else:
         ret = _package_application(command_context, mode="install")
