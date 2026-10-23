@@ -16,6 +16,7 @@ import threading
 import time
 from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import datetime
 from itertools import dropwhile, islice, takewhile
 from pathlib import Path
@@ -1797,11 +1798,27 @@ class BuildDriver(MozbuildObject):
                 targets = backend_cls.resolve_targets(targets)
 
             if status is None and "Make" not in active_backend:
-                status = backend_cls(config).build(
-                    self, output, jobs, verbose, targets, append_env=append_env
-                )
-                if status == 0:
-                    status = run_post_steps(append_env)
+                backend = backend_cls(config)
+                if targets:
+                    status = backend.build(
+                        self, output, jobs, verbose, targets, append_env=append_env
+                    )
+                    if status == 0:
+                        status = run_post_steps(append_env)
+                else:
+                    status = self._run_backend_build(
+                        lambda env, run_make: backend.build(
+                            self, output, jobs, verbose, targets, append_env=env
+                        ),
+                        line_handler=output.on_stdout_line,
+                        stderr_line_handler=output.on_stderr_line,
+                        jobs=jobs,
+                        job_size=job_size,
+                        verbose=verbose,
+                        keep_going=keep_going,
+                        append_env=append_env,
+                        post_steps=run_post_steps,
+                    )
 
                 if status and clobber_requested:
                     for line in CLOBBER_REQUESTED_MESSAGE.splitlines():
@@ -2434,15 +2451,47 @@ class BuildDriver(MozbuildObject):
         if mozconfig["path"]:
             append_env["FOUND_MOZCONFIG"] = mozpath.normsep(mozconfig["path"])
 
-        sccache = managed_sccache(mozconfig["make_extra"])
+        return self._run_backend_build(
+            lambda env, run_make: run_make(),
+            line_handler=line_handler,
+            stderr_line_handler=stderr_line_handler,
+            jobs=jobs,
+            job_size=job_size,
+            verbose=verbose,
+            keep_going=keep_going,
+            append_env=append_env,
+            post_steps=post_steps,
+            make=self.substs["GMAKE"],
+        )
+
+    def _run_backend_build(
+        self,
+        build,
+        line_handler=None,
+        stderr_line_handler=None,
+        jobs=0,
+        job_size=0,
+        verbose=None,
+        keep_going=False,
+        append_env=None,
+        post_steps=lambda env: 0,
+        make=None,
+    ):
+        append_env = dict(append_env or {})
+        sccache = managed_sccache(self.mozconfig["make_extra"])
         automation = os.environ.get("MOZ_AUTOMATION")
-        make = self.substs["GMAKE"]
         flags = []
-        if automation and (make_version(make) or (0,)) >= (4, 0):
+        if make and automation and (make_version(make) or (0,)) >= (4, 0):
             flags.append("--output-sync=line")
 
-        with jobserver(self.resolve_num_jobs(jobs, job_size), make) as makeflags:
-            append_env["MAKEFLAGS"] = makeflags
+        pool = (
+            jobserver(self.resolve_num_jobs(jobs, job_size), make)
+            if make
+            else nullcontext()
+        )
+        with pool as makeflags:
+            if makeflags:
+                append_env["MAKEFLAGS"] = makeflags
 
             def run_sccache(*args, extra_env=None, quiet=False):
                 return self.run_process(
@@ -2497,7 +2546,9 @@ class BuildDriver(MozbuildObject):
             # server, because it would otherwise keep running and holding a
             # jobserver token.
             try:
-                status = run_make()
+                status = build(append_env, run_make)
+                if status is None:
+                    return None
                 if not status:
                     status = post_steps(append_env)
                 if not status and self.substs.get("SCCACHE_VERBOSE_STATS"):
