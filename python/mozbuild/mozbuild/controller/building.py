@@ -2519,6 +2519,11 @@ class BuildDriver(MozbuildObject):
         append_env = dict(append_env or {})
         sccache = managed_sccache(self.mozconfig["make_extra"])
         automation = os.environ.get("MOZ_AUTOMATION")
+        steps = []
+        if automation:
+            steps = select_automation_steps(self.substs, {**os.environ, **append_env})
+        if "buildsymbols" in steps:
+            append_env["MOZ_DUMP_SYMBOLS"] = "1"
         flags = []
         if make and automation and (make_version(make) or (0,)) >= (4, 0):
             flags.append("--output-sync=line")
@@ -2615,9 +2620,6 @@ class BuildDriver(MozbuildObject):
                     )
                     line_handler("===================")
                 if not status and automation:
-                    steps = select_automation_steps(
-                        self.substs, {**os.environ, **append_env}
-                    )
                     lock = threading.Lock()
 
                     def emit(handler, line):
