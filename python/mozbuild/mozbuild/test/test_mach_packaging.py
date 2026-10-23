@@ -306,6 +306,72 @@ class TestSnapRepackage(unittest.TestCase):
         self.assertEqual(calls["application"].call_args.kwargs["mode"], "stage")
 
 
+class TestBuildSymbols(unittest.TestCase):
+    def _run(
+        self, automation="", dispatch_status=0, full_symbols="", make_extra=(), **substs
+    ):
+        context = _context(
+            {**_SUBSTS, "PYTHON3": "python3", **substs},
+            mozconfig={"make_extra": list(make_extra)},
+        )
+        context._mach_context.commands.dispatch.return_value = dispatch_status
+        context.run_process.return_value = 0
+        with mock.patch.dict(
+            os.environ,
+            {"MOZ_AUTOMATION": automation, "MOZ_ENABLE_FULL_SYMBOLS": full_symbols},
+        ):
+            rc = mach_commands.buildsymbols(context)
+        return rc, context
+
+    def _assert_packaged(self, context, append_env=None):
+        context.run_process.assert_called_once_with(
+            ["python3", "-m", "mozbuild.action.package_symbols"],
+            cwd="/obj",
+            append_env=append_env or {},
+            pass_thru=True,
+            ensure_exit_code=False,
+        )
+
+    def test_mozconfig_full_symbols(self):
+        rc, context = self._run(make_extra=["export MOZ_ENABLE_FULL_SYMBOLS=1"])
+        self.assertEqual(rc, 0)
+        context._mach_context.commands.dispatch.assert_called_once_with(
+            "build", context._mach_context, what=["syms"]
+        )
+        self._assert_packaged(context, {"MOZ_ENABLE_FULL_SYMBOLS": "1"})
+
+    def test_crashreporter(self):
+        rc, context = self._run(MOZ_CRASHREPORTER="1")
+        self.assertEqual(rc, 0)
+        context._mach_context.commands.dispatch.assert_called_once_with(
+            "build", context._mach_context, what=["syms"]
+        )
+        self._assert_packaged(context)
+
+    def test_without_crashreporter(self):
+        rc, context = self._run()
+        self.assertEqual(rc, 0)
+        context._mach_context.commands.dispatch.assert_not_called()
+        self._assert_packaged(context)
+
+    def test_automation(self):
+        rc, context = self._run(automation="1", full_symbols="1")
+        self.assertEqual(rc, 0)
+        context._mach_context.commands.dispatch.assert_not_called()
+        self._assert_packaged(context)
+
+    def test_automation_subst(self):
+        rc, context = self._run(MOZ_CRASHREPORTER="1", MOZ_AUTOMATION="1")
+        self.assertEqual(rc, 0)
+        context._mach_context.commands.dispatch.assert_not_called()
+        self._assert_packaged(context)
+
+    def test_syms_failure(self):
+        rc, context = self._run(dispatch_status=2, full_symbols="1")
+        self.assertEqual(rc, 2)
+        context.run_process.assert_not_called()
+
+
 class TestAssembleStagedMacOSBundles(unittest.TestCase):
     def _assemble(self, rc=0):
         with tempfile.TemporaryDirectory() as tmp:
