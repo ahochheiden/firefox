@@ -1408,7 +1408,11 @@ def select_build_steps(what, substs, directory=None):
     enabled_steps = [step for step, enabled in BUILD_STEPS.items() if enabled(substs)]
     if not what:
         return enabled_steps, None
-    steps = [t for t in what if t in BUILD_STEPS or t in DRIVER_STEPS]
+    steps = [
+        t
+        for t in what
+        if t in BUILD_STEPS or (t in DRIVER_STEPS and TARGET_ACTIONS[t](substs))
+    ]
     if disabled := [
         step for step in steps if step in BUILD_STEPS and step not in enabled_steps
     ]:
@@ -1432,7 +1436,15 @@ AUTOMATION_STEPS = {
     "check": "MOZ_AUTOMATION_CHECK",
 }
 
-DRIVER_STEPS = ("package-tests", "check")
+
+DRIVER_STEPS = (
+    "package-tests",
+    "check",
+    "package",
+    "upload",
+    "stage-package",
+    "install",
+)
 
 # Dependencies between automation build steps
 AUTOMATION_STEP_DEPS = {
@@ -1503,13 +1515,7 @@ def build_step_command(step, substs, environ, topsrcdir, topobjdir, verbose):
     if step in TARGET_ACTIONS:
         return [python, "-m", *TARGET_ACTIONS[step](substs)]
     if step == "android-stage-package":
-        return [
-            python,
-            "-m",
-            "mozbuild.action.package_configured",
-            "--mode=stage",
-            f"--ab-cd={substs['MOZ_UI_LOCALE']}",
-        ]
+        return [python, "-m", *TARGET_ACTIONS["stage-package"](substs)]
     if step == "android-archive-geckoview":
         command = [python, mach, "--log-no-times", "android", "archive-geckoview"]
         if environ.get("MOZ_AUTOMATION"):

@@ -4,15 +4,6 @@
 
 include  $(topsrcdir)/toolkit/mozapps/installer/package-name.mk
 
-package:
-	$(call py_action,package_configured,--mode=package --ab-cd=$(AB_CD))
-
-stage-package:
-	$(call py_action,package_configured,--mode=stage --ab-cd=$(AB_CD))
-
-upload::
-	$(PACKAGE_UPLOAD)
-
 # make -j1 because dependencies in l10n build targets don't work
 # with parallel builds
 merge-% chrome-%:
