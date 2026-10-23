@@ -1409,16 +1409,21 @@ def select_build_steps(what, substs, directory=None):
     enabled_steps = [step for step, enabled in BUILD_STEPS.items() if enabled(substs)]
     if not what:
         return enabled_steps, None
-    steps = [
-        t
-        for t in what
-        if t in BUILD_STEPS or (t in DRIVER_STEPS and TARGET_ACTIONS[t](substs))
-    ]
+    if substs.get("JS_STANDALONE") and "install" in what:
+        raise ValueError(
+            "Use `./mach build mozjs-install` to install a standalone SpiderMonkey build"
+        )
+    steps = [t for t in what if t in BUILD_STEPS or t in DRIVER_STEPS]
     if disabled := [
-        step for step in steps if step in BUILD_STEPS and step not in enabled_steps
+        step
+        for step in steps
+        if (step in BUILD_STEPS and step not in enabled_steps)
+        or (step == "mozjs-install" and not substs.get("JS_STANDALONE"))
     ]:
         raise ValueError(f"Not enabled in this build: {', '.join(disabled)}")
     targets = [t for t in what if t not in steps]
+    if "mozjs-install" in steps and not targets:
+        targets = ["default"]
     if {"all", "default"} & set(targets):
         steps = [*enabled_steps, *(s for s in steps if s not in BUILD_STEPS)]
     return steps, targets
@@ -1457,6 +1462,7 @@ DRIVER_STEPS = (
     "stage-package",
     "install",
     "package-compare",
+    "mozjs-install",
 )
 
 # Dependencies between automation build steps

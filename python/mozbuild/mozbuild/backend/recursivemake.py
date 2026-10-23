@@ -1097,6 +1097,7 @@ class RecursiveMakeBackend(MakeBackend):
 
         substs = {**self.environment.substs, "MOZ_UI_LOCALE": "$(AB_CD)"}
         actions = dict(TARGET_ACTIONS)
+        del actions["mozjs-install"]
         if substs.get("JS_STANDALONE"):
             del actions["install"]
         root_deps_mk.create_rule([".PHONY"]).add_dependencies(actions)
@@ -1254,6 +1255,11 @@ class RecursiveMakeBackend(MakeBackend):
 
     def consume_finished(self):
         CommonBackend.consume_finished(self)
+
+        if self.environment.substs.get("JS_STANDALONE"):
+            self._backend_files[self.environment.topobjdir].write(
+                "install:\n\t$(call py_action,mozjs_install)\n"
+            )
 
         for objdir, backend_file in sorted(self._backend_files.items()):
             srcdir = backend_file.srcdir

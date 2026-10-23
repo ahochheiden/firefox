@@ -355,6 +355,22 @@ class TestRecursiveMakeBackend(BackendTester):
         end = next(i for i, l in enumerate(lines) if l.startswith("EXTRA_MDDEPEND"))
         return lines[start : end + 1]
 
+    def test_mozjs_install(self):
+        def root_backend_mk(env):
+            with open(mozpath.join(env.topobjdir, "backend.mk")) as fh:
+                return fh.read()
+
+        env = self._consume("exports", RecursiveMakeBackend)
+        self.assertNotIn("mozjs_install", root_backend_mk(env))
+
+        env = self._get_environment("exports", substs={"JS_STANDALONE": "1"})
+        env = self._consume("exports", RecursiveMakeBackend, env=env)
+        self.assertIn(
+            "install:\n\t$(call py_action,mozjs_install)\n",
+            root_backend_mk(env),
+        )
+        self.assertNotIn("mozjs-install", root_backend_mk(env))
+
     def test_locale_repacks(self):
         env = self._get_environment(
             "locale-repacks", substs={"MOZ_PKG_LANGPACK_SUBDIRS": ["browser"]}
