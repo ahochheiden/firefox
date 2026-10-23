@@ -1214,7 +1214,8 @@ class TestRecursiveMakeBackend(BackendTester):
             self._target_action_rules(env),
             [
                 ".PHONY: package-tests buildsymbols uploadsymbols "
-                "package-generated-sources check package upload stage-package install",
+                "package-generated-sources check package upload stage-package install "
+                "package-compare",
                 "package-tests:",
                 "\t$(call py_action,package_tests,--ab-cd=$(AB_CD))",
                 "buildsymbols:",
@@ -1233,6 +1234,8 @@ class TestRecursiveMakeBackend(BackendTester):
                 "\t$(call py_action,package_configured,--mode=stage --ab-cd=$(AB_CD))",
                 "install:",
                 "\t$(call py_action,package_configured,--mode=install --ab-cd=$(AB_CD))",
+                "package-compare:",
+                "\t$(call py_action,package_compare,)",
                 "ifndef MOZ_AUTOMATION",
                 "ifneq (,$(MOZ_CRASHREPORTER)$(MOZ_ENABLE_FULL_SYMBOLS))",
                 "buildsymbols: recurse_syms",
@@ -1248,7 +1251,8 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(
             self._target_action_rules(env)[0],
             ".PHONY: package-tests buildsymbols uploadsymbols "
-            "package-generated-sources check package upload stage-package",
+            "package-generated-sources check package upload stage-package "
+            "package-compare",
         )
 
     def test_ipdl_sources(self):

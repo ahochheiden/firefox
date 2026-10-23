@@ -358,7 +358,10 @@ def package_options(
         minify_pdfjs=bool(substs.get("MOZ_PACKAGER_MINIFY_PDFJS")),
         jarlog=jarlog if os.path.exists(jarlog) else None,
         compress=substs.get("JAR_COMPRESSION", "deflate"),
-        ignore_errors=not substs.get("MOZ_PKG_FATAL_WARNINGS"),
+        ignore_errors=environ.get(
+            "MOZ_PKG_FATAL_WARNINGS", substs.get("MOZ_PKG_FATAL_WARNINGS")
+        )
+        in (None, "", "0"),
         ignore_broken_symlinks=not automation,
         find_dupes=_optional_step(environ, "RUN_FIND_DUPES", automation),
         warn_dupes=bool(substs.get("MOZ_PKG_WARN_DUPES")),

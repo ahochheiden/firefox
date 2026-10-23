@@ -1445,6 +1445,7 @@ DRIVER_STEPS = (
     "upload",
     "stage-package",
     "install",
+    "package-compare",
 )
 
 # Dependencies between automation build steps
