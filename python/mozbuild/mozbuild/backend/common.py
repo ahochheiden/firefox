@@ -126,6 +126,15 @@ TARGET_ACTIONS = {
     "package-generated-sources": lambda substs: (
         "mozbuild.action.package_generated_sources",
     ),
+    "package": lambda substs: (
+        "mozbuild.action.package_configured",
+        "--mode=package",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    ),
+    "upload": lambda substs: (
+        "mozbuild.action.package_upload",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    ),
 }
 
 
