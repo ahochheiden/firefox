@@ -3,6 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 import contextlib
+import functools
 import os
 import tempfile
 import threading
@@ -46,6 +47,9 @@ class TestMakeBuild(unittest.TestCase):
             self.calls.append((*args, kwargs["append_env"])) or process_status
         )
         driver._run_make.side_effect = run_make
+        driver._run_backend_build = functools.partial(
+            BuildDriver._run_backend_build, driver
+        )
         return driver
 
     def _run(
@@ -59,6 +63,7 @@ class TestMakeBuild(unittest.TestCase):
         append_env=None,
         make_lines=(),
         process_status=0,
+        build=None,
     ):
         driver = self.driver = self._driver(
             list(make_extra), make_status, substs or {}, make_lines, process_status
@@ -72,8 +77,11 @@ class TestMakeBuild(unittest.TestCase):
 
             kwargs["post_steps"] = post_steps
 
+        self.jobserver_makes = []
+
         @contextlib.contextmanager
-        def jobserver(jobs, make):
+        def jobserver(jobs, make=None):
+            self.jobserver_makes.append(make)
             yield makeflags
 
         def run(args, stdout, **kwargs):
@@ -85,7 +93,12 @@ class TestMakeBuild(unittest.TestCase):
         ), mock.patch.object(
             building, "make_version", return_value=(4, 4)
         ), mock.patch.object(building.subprocess, "run", side_effect=run):
-            status = BuildDriver._run_make_build(
+            if build:
+                kwargs["build"] = build
+                run_build = BuildDriver._run_backend_build
+            else:
+                run_build = BuildDriver._run_make_build
+            status = run_build(
                 driver,
                 line_handler=self.calls.append,
                 append_env={"FOO": "1", **(append_env or {})},
@@ -98,6 +111,7 @@ class TestMakeBuild(unittest.TestCase):
         status, calls, _ = self._run()
         self.assertEqual(status, 0)
         self.assertEqual(calls, [("make",)])
+        self.assertEqual(self.jobserver_makes, ["make"])
 
     def test_make_build_post_steps(self):
         status, calls, full = self._run(
@@ -288,6 +302,58 @@ class TestMakeBuild(unittest.TestCase):
                 "BUILDSTATUS TIERS check",
                 "BUILDSTATUS TIER_START check",
                 ("python3", "-m", "mozbuild.action.check_tests"),
+            ],
+        )
+
+    def _backend(self, status):
+        def build(env, run_make):
+            self.calls.append(("backend", env))
+            return status
+
+        return build
+
+    def test_backend_build_automation(self):
+        status, calls, full = self._run(
+            make_extra=["MOZBUILD_MANAGE_SCCACHE_DAEMON=/sccache"],
+            environ={"MOZ_AUTOMATION": "1", "UPLOAD_PATH": self._tmp.name},
+            append_env={"MOZ_AUTOMATION_CHECK": "1"},
+            substs={"COMPILE_ENVIRONMENT": True, "PYTHON3": "python3"},
+            post_status=0,
+            build=self._backend(0),
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            calls,
+            [
+                ("/sccache", "--stop-server"),
+                ("/sccache", "--start-server"),
+                ("backend",),
+                ("post-steps",),
+                "BUILDSTATUS TIERS check",
+                "BUILDSTATUS TIER_START check",
+                ("python3", "-m", "mozbuild.action.check_tests"),
+                "BUILDSTATUS TIER_FINISH check",
+                ("/sccache", "--stop-server"),
+            ],
+        )
+        self.assertNotIn("MAKEFLAGS", full[2][-1])
+        self.assertEqual(self.jobserver_makes, [])
+
+    def test_backend_build_without_build_method(self):
+        status, calls, _ = self._run(
+            make_extra=["MOZBUILD_MANAGE_SCCACHE_DAEMON=/sccache"],
+            environ={"MOZ_AUTOMATION": "1", "UPLOAD_PATH": self._tmp.name},
+            post_status=0,
+            build=self._backend(None),
+        )
+        self.assertIsNone(status)
+        self.assertEqual(
+            calls,
+            [
+                ("/sccache", "--stop-server"),
+                ("/sccache", "--start-server"),
+                ("backend",),
+                ("/sccache", "--stop-server"),
             ],
         )
 
