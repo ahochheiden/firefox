@@ -56,7 +56,6 @@ from ..frontend.data import (
     HostSimpleProgram,
     HostSources,
     InstallationTarget,
-    LegacyRunTests,
     Linkable,
     LocalInclude,
     LocalizedFiles,
@@ -426,7 +425,6 @@ class RecursiveMakeBackend(MakeBackend):
             "libs": set(),
             "misc": set(),
             "tools": set(),
-            "check": set(),
             "syms": set(),
         }
 
@@ -632,9 +630,6 @@ class RecursiveMakeBackend(MakeBackend):
             self._process_rust_tests(obj, backend_file)
             self._add_rust_build_order_deps(obj)
 
-        elif isinstance(obj, LegacyRunTests):
-            self._process_legacy_run_tests(obj, backend_file)
-
         elif isinstance(obj, Program):
             self._process_program(obj, backend_file)
             self._process_linked_libraries(obj, backend_file)
@@ -800,7 +795,6 @@ class RecursiveMakeBackend(MakeBackend):
             ("libs", libs_filter),
             ("misc", parallel_filter),
             ("tools", tools_filter),
-            ("check", parallel_filter),
         ]
 
         root_deps_mk = Makefile()
@@ -1094,7 +1088,12 @@ class RecursiveMakeBackend(MakeBackend):
         from mozbuild.controller.building import AUTOMATION_STEP_ACTIONS
 
         substs = {**self.environment.substs, "MOZ_UI_LOCALE": "$(AB_CD)"}
-        targets = ("package-tests", "uploadsymbols", "package-generated-sources")
+        targets = (
+            "package-tests",
+            "uploadsymbols",
+            "package-generated-sources",
+            "check",
+        )
         root_deps_mk.create_rule([".PHONY"]).add_dependencies(targets)
         for target in targets:
             module, *args = AUTOMATION_STEP_ACTIONS[target](substs)
@@ -1293,11 +1292,6 @@ class RecursiveMakeBackend(MakeBackend):
                         r"(?:^|\s)tools.*::", content, re.M
                     ):
                         self._no_skip["tools"].add(mozpath.relpath(objdir, topobjdir))
-
-                    # Directories with a Makefile containing a check target
-                    # can't be skipped and must run during the 'check' tier.
-                    if re.search(r"(?:^|\s)check.*::", content, re.M):
-                        self._no_skip["check"].add(mozpath.relpath(objdir, topobjdir))
 
                     # Detect any Makefile.ins that contain variables on the
                     # moz.build-only list
@@ -1630,55 +1624,11 @@ class RecursiveMakeBackend(MakeBackend):
         backend_file.write(f"{var} := {' '.join(deps)}\n")
 
     def _process_rust_tests(self, obj, backend_file):
-        if obj.config.substs.get("MOZ_RUST_TESTS"):
-            # If --enable-rust-tests has been set, run these as a part of
-            # make check.
-            self._no_skip["check"].add(backend_file.relobjdir)
-            backend_file.write("check:: force-cargo-test-run\n")
         build_target = self._build_target_for_obj(obj)
         self._compile_graph[build_target]
         self._process_non_default_target(obj, "force-cargo-test-run", backend_file)
         backend_file.write_once("CARGO_FILE := $(srcdir)/Cargo.toml\n")
         backend_file.write_once("RUST_TESTS := %s\n" % " ".join(obj.names))
-
-    def _process_legacy_run_tests(self, obj, backend_file):
-        self._no_skip["check"].add(backend_file.relobjdir)
-        rules = Makefile()
-        for i, test in enumerate(obj.tests):
-            backend_file.write(f"check:: force-run-test{i}\n")
-            program, *args = test["args"]
-            program = self._pretty_path(Path(obj._context, program), backend_file)
-            args = [
-                (
-                    arg
-                    if arg.startswith("-")
-                    else self._pretty_path(Path(obj._context, arg), backend_file)
-                )
-                for arg in args
-            ]
-            args = [shell_quote(arg) for arg in args]
-            rule = rules.create_rule([f"force-run-test{i}"])
-            depends = [program] + [
-                self._pretty_path(Path(obj._context, dep), backend_file)
-                for dep in test["depends"]
-            ]
-            rule.add_dependencies(depends)
-
-            commands = []
-            if description := test["description"]:
-                commands.append(f"@echo Running {description}")
-            if env := test["env"]:
-                envargs = " ".join(
-                    make_quote(shell_quote(f"{k}={v}")) for k, v in env.items()
-                )
-                command = f"env {envargs} "
-            else:
-                command = ""
-            command += f"{program} "
-            command += " ".join(args)
-            commands.append(command)
-            rule.add_commands(commands)
-        rules.dump(backend_file.fh)
 
     def _process_simple_program(self, obj, backend_file):
         backend_file.write(f"SIMPLE_PROGRAMS += {obj.program}\n")

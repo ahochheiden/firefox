@@ -43,14 +43,14 @@ ifeq ($(MOZ_BUILD_APP),tools/rusttests)
 ALL_TIERS := pre-export export pre-compile rusttests
 else
 # All possible tiers
-ALL_TIERS := pre-export export pre-compile rust compile misc libs tools check
+ALL_TIERS := pre-export export pre-compile rust compile misc libs tools
 endif
 
 # All tiers that may be used manually via `mach build $tier`
 RUNNABLE_TIERS := $(ALL_TIERS)
 
 # All tiers that run automatically on `mach build`
-TIERS := $(filter-out pre-compile check,$(RUNNABLE_TIERS))
+TIERS := $(filter-out pre-compile,$(RUNNABLE_TIERS))
 ifndef COMPILE_ENVIRONMENT
 TIERS := $(filter-out rust compile,$(TIERS))
 endif
