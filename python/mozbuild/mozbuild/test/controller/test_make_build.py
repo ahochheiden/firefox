@@ -172,9 +172,9 @@ class TestMakeBuild(unittest.TestCase):
     def test_make_build_automation_steps(self):
         status, calls, _ = self._run(
             environ={"MOZ_AUTOMATION": "1"},
-            append_env={"MOZ_AUTOMATION_PACKAGE": "1", "MOZ_AUTOMATION_UPLOAD": "1"},
+            append_env={"MOZ_AUTOMATION_CHECK": "1"},
             substs={"COMPILE_ENVIRONMENT": True},
-            make_status=(0, 0, 0),
+            make_status=(0, 0),
             make_lines=["out", "BUILDSTATUS TIER_START check"],
         )
         self.assertEqual(status, 0)
@@ -184,17 +184,10 @@ class TestMakeBuild(unittest.TestCase):
                 ("make", "--output-sync=line"),
                 "out",
                 "BUILDSTATUS TIER_START check",
-                "BUILDSTATUS TIERS package upload",
-                "BUILDSTATUS TIER_START package",
-                ("make", "--output-sync=line", "package"),
-                "package> out",
+                "BUILDSTATUS TIERS check",
+                ("make", "--output-sync=line", "check", "--keep-going"),
+                "check> out",
                 "BUILDSTATUS TIER_START check",
-                "BUILDSTATUS TIER_FINISH package",
-                "BUILDSTATUS TIER_START upload",
-                ("make", "--output-sync=line", "upload"),
-                "upload> out",
-                "BUILDSTATUS TIER_START check",
-                "BUILDSTATUS TIER_FINISH upload",
             ],
         )
 
@@ -251,10 +244,41 @@ class TestMakeBuild(unittest.TestCase):
             ],
         )
 
-    def test_make_build_automation_step_failure(self):
+    def test_make_build_automation_package_actions(self):
         status, calls, _ = self._run(
             environ={"MOZ_AUTOMATION": "1"},
             append_env={"MOZ_AUTOMATION_PACKAGE": "1", "MOZ_AUTOMATION_UPLOAD": "1"},
+            substs={
+                "COMPILE_ENVIRONMENT": True,
+                "PYTHON3": "python3",
+                "MOZ_UI_LOCALE": "de",
+            },
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            calls,
+            [
+                ("make", "--output-sync=line"),
+                "BUILDSTATUS TIERS package upload",
+                "BUILDSTATUS TIER_START package",
+                (
+                    "python3",
+                    "-m",
+                    "mozbuild.action.package_configured",
+                    "--mode=package",
+                    "--ab-cd=de",
+                ),
+                "BUILDSTATUS TIER_FINISH package",
+                "BUILDSTATUS TIER_START upload",
+                ("python3", "-m", "mozbuild.action.package_upload", "--ab-cd=de"),
+                "BUILDSTATUS TIER_FINISH upload",
+            ],
+        )
+
+    def test_make_build_automation_step_failure(self):
+        status, calls, _ = self._run(
+            environ={"MOZ_AUTOMATION": "1"},
+            append_env={"MOZ_AUTOMATION_CHECK": "1"},
             substs={"COMPILE_ENVIRONMENT": True},
             make_status=(0, 2),
         )
@@ -263,9 +287,8 @@ class TestMakeBuild(unittest.TestCase):
             calls,
             [
                 ("make", "--output-sync=line"),
-                "BUILDSTATUS TIERS package upload",
-                "BUILDSTATUS TIER_START package",
-                ("make", "--output-sync=line", "package"),
+                "BUILDSTATUS TIERS check",
+                ("make", "--output-sync=line", "check", "--keep-going"),
             ],
         )
 

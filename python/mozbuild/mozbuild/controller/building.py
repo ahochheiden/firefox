@@ -2538,9 +2538,11 @@ class BuildDriver(MozbuildObject):
                             if stderr_line_handler
                             else None,
                         }
-                        if action := TARGET_ACTIONS.get(step):
+                        if action := TARGET_ACTIONS.get(step, lambda substs: None)(
+                            self.substs
+                        ):
                             step_status = self.run_process(
-                                [self.substs["PYTHON3"], "-m", *action(self.substs)],
+                                [self.substs["PYTHON3"], "-m", *action],
                                 cwd=self.topobjdir,
                                 append_env=append_env,
                                 ensure_exit_code=False,

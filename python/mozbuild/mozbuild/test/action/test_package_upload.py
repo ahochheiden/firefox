@@ -187,6 +187,18 @@ class TestPackageUpload(unittest.TestCase):
             calls["checksums"].call_args.args[1].endswith("dist/target.checksums")
         )
 
+    def test_simple_package_name_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _package(tmp, "target.zip")
+            with _patched(_SUBSTS, tmp) as calls, mock.patch.dict(
+                os.environ, {"MOZ_SIMPLE_PACKAGE_NAME": "target"}
+            ):
+                package_upload.package_upload(upload_path="/upload")
+
+        self.assertTrue(
+            calls["checksums"].call_args.args[1].endswith("dist/target.checksums")
+        )
+
     def test_digests(self):
         with tempfile.TemporaryDirectory() as tmp:
             _package(tmp)

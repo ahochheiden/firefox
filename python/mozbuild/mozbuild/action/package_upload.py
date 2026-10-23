@@ -47,7 +47,9 @@ def package_upload(
         ab_cd=ab_cd,
         pkg_dir=pkg_dir,
         pkg_path=pkg_path,
-        simple_name=simple_package_name,
+        simple_name=simple_package_name
+        or os.environ.get("MOZ_SIMPLE_PACKAGE_NAME")
+        or None,
     )
 
     upload_path = upload_path or os.environ.get("UPLOAD_PATH")
