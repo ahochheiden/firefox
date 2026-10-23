@@ -80,11 +80,10 @@ $(pre_compile_targets) $(compile_targets) $(syms_targets):
 
 $(syms_targets): %/syms: %/target
 
-# Only hook symbols targets into the main compile graph in automation.
-ifdef MOZ_AUTOMATION
-ifeq (1,$(MOZ_AUTOMATION_BUILD_SYMBOLS))
+# Only hook symbols targets into the main compile graph when the build runs
+# the buildsymbols automation step.
+ifdef MOZ_DUMP_SYMBOLS
 recurse_compile: $(syms_targets)
-endif
 endif
 
 # Create a separate rule that depends on every 'syms' target so that

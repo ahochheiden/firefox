@@ -216,6 +216,20 @@ class TestMakeBuild(unittest.TestCase):
             [(self._tmp.name, True), (self._tmp.name, True)],
         )
 
+    def test_make_build_dump_symbols(self):
+        for environ, append_env, expected in (
+            ({"MOZ_AUTOMATION": "1"}, {"MOZ_AUTOMATION_BUILD_SYMBOLS": "1"}, "1"),
+            ({"MOZ_AUTOMATION": "1"}, {"MOZ_AUTOMATION_BUILD_SYMBOLS": "0"}, None),
+            ({}, {"MOZ_AUTOMATION_BUILD_SYMBOLS": "1"}, None),
+        ):
+            self.calls = []
+            _, _, full = self._run(
+                environ=environ,
+                append_env=append_env,
+                substs={"COMPILE_ENVIRONMENT": True, "PYTHON3": "python3"},
+            )
+            self.assertEqual(full[0][-1].get("MOZ_DUMP_SYMBOLS"), expected)
+
     def test_make_build_automation_package_tests(self):
         status, calls, _ = self._run(
             environ={"MOZ_AUTOMATION": "1"},
