@@ -7,7 +7,7 @@ include $(MOZILLA_DIR)/toolkit/mozapps/installer/upload-files.mk
 
 # This is how we create the binary packages we release to the public.
 
-# browser/locales/Makefile uses this makefile for its variable defs, but
+# toolkit/locales/l10n.mk uses this makefile for its variable defs, but
 # doesn't want the libs:: rule.
 ifndef PACKAGER_NO_LIBS
 libs:: make-package
