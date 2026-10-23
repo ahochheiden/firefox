@@ -1793,6 +1793,8 @@ class BuildDriver(MozbuildObject):
             append_env = build_environment(
                 self.mozconfig["make_extra"], substs, append_env
             )
+            if verbose:
+                append_env["BUILD_VERBOSE_LOG"] = "1"
 
             try:
                 steps, targets = select_build_steps(what, substs, directory)
