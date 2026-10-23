@@ -1,0 +1,22 @@
+# Any copyright is dedicated to the Public Domain.
+# http://creativecommons.org/publicdomain/zero/1.0/
+
+LEGACY_RUN_TESTS += [
+    {
+        "args": (
+            f"%{TOPOBJDIR}/python3",
+            "check.py",
+            "--strict",
+            "!/dist/bin/prog",
+        ),
+        "env": {"FOO": "1"},
+        "description": "the check script",
+        "depends": ("check.py",),
+    },
+    {
+        "args": ("!/dist/bin/prog",),
+        "env": None,
+        "description": None,
+        "depends": (),
+    },
+]

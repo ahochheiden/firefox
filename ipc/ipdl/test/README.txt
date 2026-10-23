@@ -6,9 +6,7 @@ that the IPDL compiler is successfully compiling correct
 specifications, and successfully rejecting erroneous specifications.
 
 To run these tests yourself locally, the correct invocation is
-   make -C obj-dir/ipc/ipdl/test/ipdl check
-or
-   mach build ipc/ipdl/test/ipdl check
+   ./mach build check
 
 
 The second category (gtest/) is C++ tests of IPDL semantics.  These
