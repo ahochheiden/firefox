@@ -1573,6 +1573,57 @@ class TestRecursiveMakeBackend(BackendTester):
             {"crates": ["flags-tests"]},
         )
 
+    def test_check_tests_index(self):
+        env = self._consume("legacy-run-tests", RecursiveMakeBackend)
+        srcdir = mozpath.normsep(env.topsrcdir)
+        objdir = mozpath.normsep(env.topobjdir)
+        self.assertEqual(
+            self._cargo_spec(env, "check-tests.json"),
+            {
+                "rust": [],
+                "tests": [
+                    {
+                        "argv": [
+                            f"{objdir}/python3",
+                            f"{srcdir}/check.py",
+                            "--strict",
+                            f"{objdir}/dist/bin/prog",
+                        ],
+                        "cwd": objdir,
+                        "depends": [f"{srcdir}/check.py"],
+                        "description": "the check script",
+                        "env": {"FOO": "1"},
+                    },
+                    {
+                        "argv": [f"{objdir}/dist/bin/prog"],
+                        "cwd": objdir,
+                        "depends": [],
+                        "description": None,
+                        "env": {},
+                    },
+                ],
+            },
+        )
+
+    def test_check_tests_index_rust_tests(self):
+        env = self._get_environment(
+            "rust-library-flags", substs={"MOZ_RUST_TESTS": "1"}
+        )
+        env = self._consume("rust-library-flags", RecursiveMakeBackend, env=env)
+        self.assertEqual(
+            self._cargo_spec(env, "check-tests.json"),
+            {
+                "rust": [f"{mozpath.normsep(env.topobjdir)}/.cargo-tests-spec.json"],
+                "tests": [],
+            },
+        )
+
+    def test_check_tests_index_without_rust_tests(self):
+        env = self._consume("rust-library-flags", RecursiveMakeBackend)
+        self.assertEqual(
+            self._cargo_spec(env, "check-tests.json"), {"rust": [], "tests": []}
+        )
+
     def test_rust_library_command_spec_computed_flags(self):
         """A directory's computed compile and link flags reach the spec."""
         env = self._consume("rust-library-flags", RecursiveMakeBackend)
