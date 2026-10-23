@@ -75,5 +75,112 @@ class TestBuildUninstaller(unittest.TestCase):
         build.assert_called_once()
 
 
+_PACKAGE_SUBSTS = {
+    "MOZ_PKG_APPNAME": "firefox",
+    "MOZ_PKG_VERSION": "156.0a1",
+    "MOZ_PKG_PLATFORM": "mac",
+    "PKG_SUFFIX": ".dmg",
+    "MOZ_PKG_DIR_DEFAULT": "firefox",
+    "MOZ_PKG_RESPATH": "Nightly.app/Contents/Resources",
+    "JSSHELL_NAME": "jsshell-mac.zip",
+}
+
+
+class TestMain(unittest.TestCase):
+    def _main(self, *args, environ=None):
+        with contextlib.ExitStack() as es:
+            es.enter_context(
+                mock.patch.multiple(
+                    l10n_repackage.buildconfig,
+                    substs=_PACKAGE_SUBSTS,
+                    topobjdir="/obj",
+                )
+            )
+            es.enter_context(mock.patch.dict("os.environ", environ or {}, clear=True))
+            repackage = es.enter_context(
+                mock.patch.object(l10n_repackage, "l10n_repackage", return_value=0)
+            )
+            l10n_repackage.main([
+                "--locale=de",
+                "--mach=/src/mach",
+                "--l10n-stage=/obj/dist/l10n-stage/de",
+                "--xpi-stage=/obj/dist/xpi-stage/locale-de",
+                "--pkg-format=DMG",
+                "--tar=tar",
+                *args,
+            ])
+        return repackage.call_args.kwargs
+
+    def _paths(self, kwargs):
+        return {
+            key: kwargs[key]
+            for key in (
+                "pkg_dir",
+                "pkg_filename",
+                "unpack_distdir",
+                "stagedist",
+                "en_us_package",
+                "output",
+            )
+        }
+
+    def test_main_defaults(self):
+        self.assertEqual(
+            self._paths(self._main()),
+            {
+                "pkg_dir": "firefox",
+                "pkg_filename": "firefox-156.0a1.de.mac.dmg",
+                "unpack_distdir": Path("/obj/dist/l10n-stage/de/firefox"),
+                "stagedist": Path("/obj/dist/l10n-stage/de/firefox"),
+                "en_us_package": Path("/obj/dist/firefox-156.0a1.en-US.mac.dmg"),
+                "output": Path("/obj/dist/firefox-156.0a1.de.mac.dmg"),
+            },
+        )
+
+    def test_main_environment(self):
+        self.assertEqual(
+            self._paths(
+                self._main(
+                    "--moz-widget-toolkit=cocoa",
+                    environ={"MOZ_SIMPLE_PACKAGE_NAME": "target", "MOZ_PKG_DIR": "pkg"},
+                )
+            ),
+            {
+                "pkg_dir": "pkg",
+                "pkg_filename": "target.dmg",
+                "unpack_distdir": Path("/obj/dist/l10n-stage/de/pkg"),
+                "stagedist": Path(
+                    "/obj/dist/l10n-stage/de/pkg/Nightly.app/Contents/Resources"
+                ),
+                "en_us_package": Path("/obj/dist/target.dmg"),
+                "output": Path("/obj/dist/target.dmg"),
+            },
+        )
+
+    def test_main_explicit(self):
+        self.assertEqual(
+            self._paths(
+                self._main(
+                    "--moz-widget-toolkit=cocoa",
+                    "--pkg-dir=explicit",
+                    "--pkg-filename=explicit.dmg",
+                    "--unpack-distdir=/stage/unpack",
+                    "--stagedist=/stage/dist",
+                    "--en-us-package=/dist/en-US.dmg",
+                    "--output=/dist/out.dmg",
+                    environ={"MOZ_SIMPLE_PACKAGE_NAME": "target", "MOZ_PKG_DIR": "pkg"},
+                )
+            ),
+            {
+                "pkg_dir": "explicit",
+                "pkg_filename": "explicit.dmg",
+                "unpack_distdir": Path("/stage/unpack"),
+                "stagedist": Path("/stage/dist"),
+                "en_us_package": Path("/dist/en-US.dmg"),
+                "output": Path("/dist/out.dmg"),
+            },
+        )
+
+
 if __name__ == "__main__":
     mozunit.main()

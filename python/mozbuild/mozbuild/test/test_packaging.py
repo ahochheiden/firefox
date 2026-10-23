@@ -30,6 +30,23 @@ _SUBSTS = {
 }
 
 
+def test_configured_package_paths_environ():
+    paths = configured_package_paths(
+        substs=_SUBSTS,
+        topobjdir="/obj",
+        ab_cd="de",
+        environ={"MOZ_SIMPLE_PACKAGE_NAME": "target", "MOZ_PKG_DIR": "pkg"},
+    )
+    assert (paths.package, paths.pkg_dir) == ("target.zip", "pkg")
+
+
+def test_configured_package_paths_defaults():
+    paths = configured_package_paths(
+        substs={**_SUBSTS, "MOZ_UI_LOCALE": "fr"}, topobjdir="/obj"
+    )
+    assert (paths.package, paths.pkg_dir) == ("firefox-156.0a1.fr.win64.zip", "firefox")
+
+
 def test_no_pkg_files_with_manifest():
     files = no_pkg_files(has_manifest=True, dmd=False)
     assert files == NO_PKG_FILES

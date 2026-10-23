@@ -31,6 +31,7 @@ import buildconfig
 from mozpack.packager import l10n as packager_l10n
 
 from mozbuild.action import package as action_package
+from mozbuild.packaging import configured_package_paths
 
 # Glob patterns excluded from resource and chrome repacking.
 _NON_CHROME = frozenset((
@@ -278,24 +279,21 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument(
         "--unpack-distdir",
-        required=True,
         type=Path,
-        help="Where to unpack the en-US package "
-        "(typically <l10n-stage>/<MOZ_PKG_DIR>/)",
+        help="Where to unpack the en-US package. Defaults to <l10n-stage>/<pkg-dir>.",
     )
     parser.add_argument(
         "--en-us-package",
-        required=True,
         type=Path,
         help="The en-US package built in this objdir, unpacked in place of a "
-        "downloaded one when the build has a compile environment",
+        "downloaded one when the build has a compile environment. Defaults to "
+        "the configured en-US package name.",
     )
     parser.add_argument(
         "--stagedist",
-        required=True,
         type=Path,
         help="The staged dist subtree the repack/lproj/helper steps "
-        "operate on (matches the legacy STAGEDIST variable)",
+        "operate on. Defaults to <unpack-distdir>, plus MOZ_PKG_RESPATH on macOS.",
     )
     parser.add_argument(
         "--xpi-stage",
@@ -304,17 +302,23 @@ def main(argv: list[str]) -> int:
         help="Per-locale staging dir from l10n_stage (typically "
         "<topobjdir>/dist/xpi-stage/locale-<ab_cd>/)",
     )
-    parser.add_argument("--pkg-dir", required=True, help="MOZ_PKG_DIR")
+    parser.add_argument(
+        "--pkg-dir", help="MOZ_PKG_DIR. Defaults to the configured package directory."
+    )
     parser.add_argument("--pkg-format", required=True, help="MOZ_PKG_FORMAT")
     parser.add_argument(
         "--pkg-filename",
-        required=True,
-        help="Output filename written by the package action (relative to <l10n-stage>)",
+        help="Output filename written by the package action (relative to "
+        "<l10n-stage>). Defaults to the configured package name for the locale.",
     )
     parser.add_argument(
         "--tar", required=True, type=Path, help="Path to the tar binary"
     )
-    parser.add_argument("--output", required=True, type=Path, help="Final package path")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="Final package path. Defaults to <pkg-filename> in the dist directory.",
+    )
     parser.add_argument("--moz-widget-toolkit", default="", help="MOZ_WIDGET_TOOLKIT")
     parser.add_argument("--os-arch", default="", help="OS_ARCH")
     parser.add_argument(
@@ -357,19 +361,40 @@ def main(argv: list[str]) -> int:
 
     extra_l10n = dict(arg.split("=", 1) for arg in args.extra_l10n if "=" in arg)
 
+    substs = buildconfig.substs
+    dist = Path(buildconfig.topobjdir) / "dist"
+    paths = configured_package_paths(
+        substs=substs,
+        topobjdir=buildconfig.topobjdir,
+        ab_cd=args.locale,
+        environ=os.environ,
+    )
+    en_us = configured_package_paths(
+        substs=substs,
+        topobjdir=buildconfig.topobjdir,
+        ab_cd="en-US",
+        environ=os.environ,
+    )
+    pkg_dir = args.pkg_dir or paths.pkg_dir
+    pkg_filename = args.pkg_filename or paths.package
+    unpack_distdir = args.unpack_distdir or args.l10n_stage / pkg_dir
+    stagedist = args.stagedist or unpack_distdir
+    if args.stagedist is None and args.moz_widget_toolkit == "cocoa":
+        stagedist /= substs["MOZ_PKG_RESPATH"]
+
     return l10n_repackage(
         locale=args.locale,
         mach=args.mach,
         l10n_stage=args.l10n_stage,
-        unpack_distdir=args.unpack_distdir,
-        en_us_package=args.en_us_package,
-        stagedist=args.stagedist,
+        unpack_distdir=unpack_distdir,
+        en_us_package=args.en_us_package or dist / en_us.package,
+        stagedist=stagedist,
         xpi_stage=args.xpi_stage,
-        pkg_dir=args.pkg_dir,
+        pkg_dir=pkg_dir,
         pkg_format=args.pkg_format,
-        pkg_filename=args.pkg_filename,
+        pkg_filename=pkg_filename,
         tar=args.tar,
-        output=args.output,
+        output=args.output or dist / pkg_filename,
         moz_widget_toolkit=args.moz_widget_toolkit,
         os_arch=args.os_arch,
         installer_dir=args.installer_dir,
