@@ -1771,12 +1771,10 @@ class RecursiveMakeBackend(MakeBackend):
         locale = repack.locale
         stage = mozpath.basename(repack.stage_stamp)
         mk.create_rule([f"langpack-{locale}"]).add_dependencies([stage]).add_commands([
-            "$(NSINSTALL) -D $(DIST)/$(PKG_LANGPACK_PATH)",
             f"$(call py_action,package_langpack {locale},--locale={locale} "
             f"--xpi-stage={self._dist_path(repack.xpi_stage)} "
             "--metadata=$(LANGPACK_METADATA) "
-            "--output=$(ABS_DIST)/$(PKG_LANGPACK_PATH)$(PKG_LANGPACK_BASENAME).xpi "
-            "--eid='$(MOZ_LANGPACK_EID)' --app-version=$(MOZ_APP_VERSION) "
+            "--app-version=$(MOZ_APP_VERSION) "
             "--max-app-ver=$(MOZ_APP_MAXVERSION) --app-name='$(MOZ_APP_DISPLAYNAME)' "
             "--l10n-basedir='$(L10NBASEDIR)' $(addprefix --include=,$(PKG_ZIP_DIRS)))",
         ])
@@ -1785,12 +1783,8 @@ class RecursiveMakeBackend(MakeBackend):
         ]).add_commands([
             f"$(call py_action,l10n_repackage {locale},--locale={locale} "
             "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
-            "--unpack-distdir='$(L10N_STAGE)/$(MOZ_PKG_DIR)' "
-            "--en-us-package='$(foreach AB_CD,en-US,$(ABS_DIST)/$(PACKAGE))' "
-            "--stagedist='$(STAGEDIST)' "
             f"--xpi-stage='{self._dist_path(repack.xpi_stage, '$(ABS_DIST)')}' "
-            "--pkg-dir='$(MOZ_PKG_DIR)' --pkg-format=$(MOZ_PKG_FORMAT) "
-            "--pkg-filename='$(PACKAGE)' --tar=$(TAR) --output='$(ZIP_OUT)' "
+            "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
             "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
             "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
             "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "

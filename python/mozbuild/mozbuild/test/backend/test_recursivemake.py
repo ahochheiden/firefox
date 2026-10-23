@@ -387,24 +387,18 @@ class TestRecursiveMakeBackend(BackendTester):
                 "--merge-tree=$(BASE_MERGE)/de --dest=$(DIST)/bin "
                 "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
                 "langpack-de: de.stage.stamp",
-                "\t$(NSINSTALL) -D $(DIST)/$(PKG_LANGPACK_PATH)",
                 "\t$(call py_action,package_langpack de,--locale=de "
                 "--xpi-stage=$(DIST)/xpi-stage/locale-de "
                 "--metadata=$(LANGPACK_METADATA) "
-                "--output=$(ABS_DIST)/$(PKG_LANGPACK_PATH)$(PKG_LANGPACK_BASENAME).xpi "
-                "--eid='$(MOZ_LANGPACK_EID)' --app-version=$(MOZ_APP_VERSION) "
+                "--app-version=$(MOZ_APP_VERSION) "
                 "--max-app-ver=$(MOZ_APP_MAXVERSION) "
                 "--app-name='$(MOZ_APP_DISPLAYNAME)' --l10n-basedir='$(L10NBASEDIR)' "
                 "$(addprefix --include=,$(PKG_ZIP_DIRS)))",
                 "repackage-zip-de: de.stage.stamp",
                 "\t$(call py_action,l10n_repackage de,--locale=de "
                 "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
-                "--unpack-distdir='$(L10N_STAGE)/$(MOZ_PKG_DIR)' "
-                "--en-us-package='$(foreach AB_CD,en-US,$(ABS_DIST)/$(PACKAGE))' "
-                "--stagedist='$(STAGEDIST)' "
                 "--xpi-stage='$(ABS_DIST)/xpi-stage/locale-de' "
-                "--pkg-dir='$(MOZ_PKG_DIR)' --pkg-format=$(MOZ_PKG_FORMAT) "
-                "--pkg-filename='$(PACKAGE)' --tar=$(TAR) --output='$(ZIP_OUT)' "
+                "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
                 "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
                 "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
                 "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "
@@ -462,12 +456,8 @@ class TestRecursiveMakeBackend(BackendTester):
                 "installers-de: IS_LANGUAGE_REPACK = 1",
                 "\t$(call py_action,l10n_repackage de,--locale=de "
                 "--mach=$(topsrcdir)/mach --l10n-stage='$(L10N_STAGE)' "
-                "--unpack-distdir='$(L10N_STAGE)/$(MOZ_PKG_DIR)' "
-                "--en-us-package='$(foreach AB_CD,en-US,$(ABS_DIST)/$(PACKAGE))' "
-                "--stagedist='$(STAGEDIST)' "
                 "--xpi-stage='$(ABS_DIST)/xpi-stage/locale-de' "
-                "--pkg-dir='$(MOZ_PKG_DIR)' --pkg-format=$(MOZ_PKG_FORMAT) "
-                "--pkg-filename='$(PACKAGE)' --tar=$(TAR) --output='$(ZIP_OUT)' "
+                "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
                 "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
                 "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
                 "--real-locale-mergedir='$(REAL_LOCALE_MERGEDIR)' "

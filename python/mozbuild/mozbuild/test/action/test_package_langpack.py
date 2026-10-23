@@ -69,6 +69,66 @@ class TestPackageLangpack(unittest.TestCase):
                 self.assertEqual(xpi.read("manifest.json"), b'{"name": "de"}\n')
             self.assertFalse(os.path.exists(os.path.join(stage, "manifest.json")))
 
+    def _main(self, environ):
+        substs = {
+            "MOZ_PKG_APPNAME": "firefox",
+            "MOZ_PKG_VERSION": "156.0a1",
+            "MOZ_PKG_PLATFORM": "linux-x86_64",
+            "PKG_SUFFIX": ".tar.xz",
+            "MOZ_PKG_DIR_DEFAULT": "firefox",
+            "JSSHELL_NAME": "jsshell-linux-x86_64.zip",
+            "PKG_LANGPACK_PATH": "linux-x86_64/xpi/",
+            "MOZ_LANGPACK_EID_HOST": "firefox.mozilla.org",
+        }
+        with mock.patch.multiple(
+            package_langpack.buildconfig, substs=substs, topobjdir="/obj"
+        ), mock.patch.dict("os.environ", environ, clear=True), mock.patch.object(
+            package_langpack, "package_langpack", return_value=0
+        ) as package:
+            package_langpack.main([
+                "--locale=de",
+                "--xpi-stage=/obj/dist/xpi-stage/locale-de",
+                "--metadata=/l10n/de/langpack-metadata.ftl",
+                "--app-version=156.0a1",
+                "--max-app-ver=156.*",
+                "--app-name=Firefox",
+                "--l10n-basedir=/l10n",
+            ])
+
+        kwargs = package.call_args.kwargs
+        return kwargs["output"], kwargs["eid"]
+
+    def test_main_defaults(self):
+        self.assertEqual(
+            self._main({}),
+            (
+                "/obj/dist/linux-x86_64/xpi/firefox-156.0a1.de.langpack.xpi",
+                "langpack-de@firefox.mozilla.org",
+            ),
+        )
+
+    def test_main_environment(self):
+        self.assertEqual(
+            self._main({
+                "MOZ_LANGPACK_EID": "langpack-de@firefox-esr.mozilla.org",
+                "PKG_LANGPACK_BASENAME": "langpack-de@firefox-esr.mozilla.org",
+                "PKG_LANGPACK_PATH": "xpi/",
+            }),
+            (
+                "/obj/dist/xpi/langpack-de@firefox-esr.mozilla.org.xpi",
+                "langpack-de@firefox-esr.mozilla.org",
+            ),
+        )
+
+    def test_main_environment_path(self):
+        self.assertEqual(
+            self._main({"PKG_LANGPACK_PATH": "xpi/"}),
+            (
+                "/obj/dist/xpi/firefox-156.0a1.de.langpack.xpi",
+                "langpack-de@firefox.mozilla.org",
+            ),
+        )
+
 
 if __name__ == "__main__":
     mozunit.main()
