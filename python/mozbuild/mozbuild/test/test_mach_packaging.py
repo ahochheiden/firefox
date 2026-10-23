@@ -40,6 +40,7 @@ _INVOCATION_ENV = (
     "DESTDIR",
     "MOZ_PKG_DIR",
     "MOZ_SIMPLE_PACKAGE_NAME",
+    "MOZ_AUTOMATION",
 )
 
 
@@ -410,6 +411,26 @@ class TestMultiLocaleCommand(unittest.TestCase):
                 mach_commands.package_l10n(context, locales=["en-US", "de"])
 
         self.assertEqual(calls["application"].call_args.kwargs["locales"], ["de"])
+
+    def test_package_tests(self):
+        context = _context(
+            self._substs(PYTHON3="python3"),
+            mozconfig={"make_extra": ["export UPLOAD_PATH=/upload"]},
+        )
+        with self._prerequisites():
+            with _routed():
+                rc = mach_commands.package_l10n(
+                    context, locales=["de"], package_tests=True
+                )
+
+        self.assertEqual(rc, 0)
+        context.run_process.assert_called_once_with(
+            ["python3", "-m", "mozbuild.action.package_tests", "--ab-cd=multi"],
+            cwd="/obj",
+            append_env={"UPLOAD_PATH": "/upload"},
+            pass_thru=True,
+            ensure_exit_code=True,
+        )
 
     def test_gradle_environment(self):
         context = _context(self._substs(MOZ_BUILD_APP="mobile/android"))
