@@ -18,7 +18,7 @@ from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import datetime
-from itertools import dropwhile, islice, takewhile
+from itertools import dropwhile, groupby, islice, takewhile
 from pathlib import Path
 from textwrap import TextWrapper
 from types import SimpleNamespace
@@ -1422,6 +1422,17 @@ def select_build_steps(what, substs, directory=None):
     return steps, targets
 
 
+def group_make_targets(target_pairs, unordered):
+    if not unordered:
+        return target_pairs
+    return [
+        (make_dir, [target for _, target in group if target])
+        for (make_dir, _), group in groupby(
+            target_pairs, key=lambda pair: (pair[0], pair[1] is None)
+        )
+    ]
+
+
 # Automation build steps. Everything in AUTOMATION_STEPS also gets used in
 # TIERS for mach display. The steps are sorted here in the order that they
 # will be executed, and a step has to come after the steps it depends on.
@@ -1604,6 +1615,7 @@ class BuildDriver(MozbuildObject):
         append_env=None,
         allow_subdirectory_build=False,
         no_completion_messages=False,
+        unordered=False,
     ):
         self._ensure_build_log_dir_exists()
         warnings_path = self._get_build_log_filename(construct_log_filename("warnings"))
@@ -1622,6 +1634,7 @@ class BuildDriver(MozbuildObject):
             append_env,
             allow_subdirectory_build,
             no_completion_messages,
+            unordered,
         )
 
         record_usage = True
@@ -1649,6 +1662,7 @@ class BuildDriver(MozbuildObject):
         append_env=None,
         allow_subdirectory_build=False,
         no_completion_messages=False,
+        unordered=False,
     ):
         """Invoke the build backend.
 
@@ -1918,7 +1932,9 @@ class BuildDriver(MozbuildObject):
                     target_pairs.append((make_dir, make_target))
 
                 # Build target pairs.
-                for make_dir, make_target in target_pairs:
+                for make_dir, make_target in group_make_targets(
+                    target_pairs, unordered
+                ):
                     # We don't display build status messages during partial
                     # tree builds because they aren't reliable there. This
                     # could potentially be fixed if the build monitor were more

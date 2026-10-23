@@ -4132,12 +4132,20 @@ def package_l10n(command_context, locales, verbose=False, package_tests=False):
         {"locales": locales},
         "Processing chrome Gecko resources for locales {locales}",
     )
-    command_context._run_make(
-        directory=command_context.topobjdir,
-        target=[f"chrome-{locale}" for locale in locales],
+    command_context.run_process(
+        [
+            sys.executable,
+            mozpath.join(command_context.topsrcdir, "mach"),
+            "--log-no-times",
+            "build",
+            "--unordered",
+            "--no-completion-messages",
+            *(f"chrome-{locale}" for locale in locales),
+            *(["-v"] if verbose else []),
+        ],
+        cwd=command_context.topobjdir,
         append_env=append_env,
-        pass_thru=False,
-        print_directory=False,
+        pass_thru=True,
         ensure_exit_code=True,
     )
 
