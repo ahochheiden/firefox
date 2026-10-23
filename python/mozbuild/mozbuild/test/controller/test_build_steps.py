@@ -149,6 +149,12 @@ class TestBuildStepCommand(unittest.TestCase):
             ],
         )
 
+    def test_build_step_command_package_compare(self):
+        self.assertEqual(
+            self._command({}, step="package-compare"),
+            ["python3", "-m", "mozbuild.action.package_compare"],
+        )
+
     def test_build_step_command_fat_aar(self):
         self.assertEqual(
             self._command(
