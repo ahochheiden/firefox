@@ -497,6 +497,19 @@ class TestMultiLocaleCommand(unittest.TestCase):
             ensure_exit_code=True,
         )
 
+    def test_upload(self):
+        context = _context(
+            self._substs(), mozconfig={"make_extra": ["export UPLOAD_PATH=/up"]}
+        )
+        with mock.patch.object(
+            mach_commands, "_package_upload", return_value=0
+        ) as upload:
+            rc = mach_commands.package_l10n_upload(context)
+
+        self.assertEqual(rc, 0)
+        upload.assert_called_once_with(upload_path="/up", ab_cd="multi")
+        context._run_make.assert_not_called()
+
     def test_gradle_environment(self):
         context = _context(self._substs(MOZ_BUILD_APP="mobile/android"))
         seen = []

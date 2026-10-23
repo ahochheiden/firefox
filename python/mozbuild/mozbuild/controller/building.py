@@ -1407,7 +1407,11 @@ def select_build_steps(what, substs, directory=None):
     enabled_steps = [step for step, enabled in BUILD_STEPS.items() if enabled(substs)]
     if not what:
         return enabled_steps, None
-    steps = [t for t in what if t in BUILD_STEPS or t in AUTOMATION_STEP_TARGETS]
+    steps = [
+        t
+        for t in what
+        if t in BUILD_STEPS or (t in TARGET_ACTIONS and TARGET_ACTIONS[t](substs))
+    ]
     if disabled := [
         step for step in steps if step in BUILD_STEPS and step not in enabled_steps
     ]:
@@ -1431,6 +1435,15 @@ AUTOMATION_STEPS = {
     "check": "MOZ_AUTOMATION_CHECK",
 }
 
+
+def _package_configured(mode):
+    return lambda substs: (
+        "mozbuild.action.package_configured",
+        f"--mode={mode}",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    )
+
+
 AUTOMATION_STEP_ACTIONS = {
     "package-tests": lambda substs: (
         "mozbuild.action.package_tests",
@@ -1442,18 +1455,23 @@ AUTOMATION_STEP_ACTIONS = {
         "mozbuild.action.package_generated_sources",
     ),
     "check": lambda substs: ("mozbuild.action.check_tests",),
-    "package": lambda substs: (
-        "mozbuild.action.package_configured",
-        "--mode=package",
-        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
-    ),
+    "package": _package_configured("package"),
     "upload": lambda substs: (
         "mozbuild.action.package_upload",
         f"--ab-cd={substs['MOZ_UI_LOCALE']}",
     ),
 }
 
-AUTOMATION_STEP_TARGETS = ("package-tests", "check")
+TARGET_ACTIONS = {
+    **{
+        step: AUTOMATION_STEP_ACTIONS[step]
+        for step in ("package-tests", "check", "package", "upload")
+    },
+    "stage-package": _package_configured("stage"),
+    "install": lambda substs: (
+        None if substs.get("JS_STANDALONE") else _package_configured("install")(substs)
+    ),
+}
 
 # Dependencies between automation build steps
 AUTOMATION_STEP_DEPS = {
@@ -1521,16 +1539,10 @@ def run_automation_steps(steps, run_step, keep_going=False):
 def build_step_command(step, substs, environ, topsrcdir, topobjdir, verbose):
     python = substs["PYTHON3"]
     mach = mozpath.join(topsrcdir, "mach")
-    if step in AUTOMATION_STEP_TARGETS:
-        return [python, "-m", *AUTOMATION_STEP_ACTIONS[step](substs)]
+    if step in TARGET_ACTIONS:
+        return [python, "-m", *TARGET_ACTIONS[step](substs)]
     if step == "android-stage-package":
-        return [
-            python,
-            "-m",
-            "mozbuild.action.package_configured",
-            "--mode=stage",
-            f"--ab-cd={substs['MOZ_UI_LOCALE']}",
-        ]
+        return [python, "-m", *TARGET_ACTIONS["stage-package"](substs)]
     if step == "android-archive-geckoview":
         command = [python, mach, "--log-no-times", "android", "archive-geckoview"]
         if environ.get("MOZ_AUTOMATION"):
@@ -1787,9 +1799,7 @@ class BuildDriver(MozbuildObject):
                 self.log(logging.ERROR, "build_error", {"error": str(e)}, "{error}")
                 return 1
             post_steps = [
-                s
-                for s in steps
-                if s in POST_BUILD_STEPS or s in AUTOMATION_STEP_TARGETS
+                s for s in steps if s in POST_BUILD_STEPS or s in TARGET_ACTIONS
             ]
             pre_steps = [s for s in steps if s not in post_steps]
 

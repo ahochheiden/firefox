@@ -41,14 +41,30 @@ class TestSelectBuildSteps(unittest.TestCase):
 
     def test_select_build_steps_automation_step(self):
         self.assertEqual(
-            select_build_steps(["package-tests", "faster"], {}),
+            select_build_steps(["package-tests", "faster"], {"MOZ_UI_LOCALE": "en-US"}),
             (["package-tests"], ["faster"]),
         )
 
     def test_select_build_steps_all_automation_step(self):
         self.assertEqual(
-            select_build_steps(["package-tests", "default"], ARTIFACT),
+            select_build_steps(
+                ["package-tests", "default"], {**ARTIFACT, "MOZ_UI_LOCALE": "en-US"}
+            ),
             (["artifact", "package-tests"], ["default"]),
+        )
+
+    def test_select_build_steps_packaging_target(self):
+        self.assertEqual(
+            select_build_steps(["stage-package"], {"MOZ_UI_LOCALE": "en-US"}),
+            (["stage-package"], []),
+        )
+
+    def test_select_build_steps_packaging_target_js_standalone(self):
+        self.assertEqual(
+            select_build_steps(
+                ["install"], {"JS_STANDALONE": True, "MOZ_UI_LOCALE": "en-US"}
+            ),
+            ([], ["install"]),
         )
 
     def test_select_build_steps_requested_disabled(self):
@@ -119,6 +135,18 @@ class TestBuildStepCommand(unittest.TestCase):
         self.assertEqual(
             self._command({}, verbose=True, step="check"),
             ["python3", "-m", "mozbuild.action.check_tests"],
+        )
+
+    def test_build_step_command_install(self):
+        self.assertEqual(
+            self._command({"MOZ_UI_LOCALE": "de"}, step="install"),
+            [
+                "python3",
+                "-m",
+                "mozbuild.action.package_configured",
+                "--mode=install",
+                "--ab-cd=de",
+            ],
         )
 
     def test_build_step_command_fat_aar(self):

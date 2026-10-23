@@ -44,6 +44,7 @@ from mozbuild.base import (
     BuildEnvironmentNotFoundException,
     MozbuildObject,
     build_environment,
+    mozconfig_exports,
 )
 from mozbuild.base import MachCommandConditions as conditions
 from mozbuild.util import (
@@ -4238,13 +4239,8 @@ def package_l10n(command_context, locales, verbose=False, package_tests=False):
     description="Copy the multi-locale package to $UPLOAD_PATH.",
 )
 def package_l10n_upload(command_context):
-    command_context._run_make(
-        directory=command_context.topobjdir,
-        target=["upload", "AB_CD=multi"],
-        pass_thru=True,
-        ensure_exit_code=True,
-    )
-    return 0
+    exports = mozconfig_exports(command_context.mozconfig["make_extra"])
+    return _package_upload(upload_path=exports.get("UPLOAD_PATH"), ab_cd="multi")
 
 
 def run_mach(command_context, cmd, **kwargs):
