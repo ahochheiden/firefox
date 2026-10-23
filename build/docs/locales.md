@@ -93,10 +93,10 @@ env MOZ_CHROME_MULTILOCALE=en-US,de,it,zh-TW ./mach android install-geckoview_ex
 
 ### General flow of repacks
 
-The general flow of the locale repacks is controlled by
-`$MOZ_BUILD_APP/locales/Makefile.in` and `toolkit/locales/l10n.mk`, plus
-the packaging build system. The three main entry points above all trigger
-related build flows:
+The general flow of the locale repacks is controlled by the per locale rules
+the build backend writes for the `L10N_REPACK_CONFIG` in
+`$MOZ_BUILD_APP/locales/moz.build`, plus the packaging build system. The three
+main entry points above all trigger related build flows:
 
 1. Get the localization repository, if needed
 2. Run `l10n-merge`
@@ -120,8 +120,8 @@ by merely packaging an existing repackaged zip into to an installer.
 The localization flow handles a few file formats in well-known locations in the
 source tree.
 
-Alongside being built by including the directory in `$MOZ_BUILD_APP/locales/Makefile.in`
-and respective entries in a `jar.mn`, we also have configuration files tailored
+Alongside the `jar.mn` and `LOCALIZED_FILES` entries that put a file in the
+build, we also have configuration files tailored
 to localization tools and infrastructure. They're also controlling which
 files l10n-merge handles, and how.
 
