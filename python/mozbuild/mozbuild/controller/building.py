@@ -1407,11 +1407,11 @@ def select_build_steps(what, substs, directory=None):
     enabled_steps = [step for step, enabled in BUILD_STEPS.items() if enabled(substs)]
     if not what:
         return enabled_steps, None
-    steps = [
-        t
-        for t in what
-        if t in BUILD_STEPS or (t in TARGET_ACTIONS and TARGET_ACTIONS[t](substs))
-    ]
+    if substs.get("JS_STANDALONE") and "install" in what:
+        raise ValueError(
+            "Use `./mach build mozjs-install` to install a standalone SpiderMonkey build"
+        )
+    steps = [t for t in what if t in BUILD_STEPS or t in TARGET_ACTIONS]
     if disabled := [
         step for step in steps if step in BUILD_STEPS and step not in enabled_steps
     ]:
@@ -1479,9 +1479,7 @@ TARGET_ACTIONS = {
         for step in ("package-tests", "check", "package", "upload")
     },
     "stage-package": _package_configured("stage"),
-    "install": lambda substs: (
-        None if substs.get("JS_STANDALONE") else _package_configured("install")(substs)
-    ),
+    "install": _package_configured("install"),
     "package-compare": lambda substs: ("mozbuild.action.package_compare",),
 }
 

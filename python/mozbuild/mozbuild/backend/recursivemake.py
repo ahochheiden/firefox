@@ -1259,6 +1259,15 @@ class RecursiveMakeBackend(MakeBackend):
     def consume_finished(self):
         CommonBackend.consume_finished(self)
 
+        if self.environment.substs.get("JS_STANDALONE"):
+            self._backend_files[self.environment.topobjdir].write(
+                "mozjs-install: default\n"
+                "\t$(call py_action,mozjs_install)\n"
+                ".PHONY: mozjs-install\n"
+                "install:\n"
+                "\t$(call py_action,mozjs_install)\n"
+            )
+
         for objdir, backend_file in sorted(self._backend_files.items()):
             srcdir = backend_file.srcdir
             with self._write_file(fh=backend_file) as bf:
