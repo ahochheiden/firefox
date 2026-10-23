@@ -517,7 +517,6 @@ class CommonBackend(BuildBackend):
 
         elif isinstance(obj, LegacyRunTests):
             self._check_tests.extend(self._check_test(obj, test) for test in obj.tests)
-            return False
 
         elif isinstance(obj, MacOSBundle):
             self._macos_bundle_specs[obj] = macos_bundle_spec(
@@ -667,6 +666,8 @@ class CommonBackend(BuildBackend):
             json.dump({"crates": sorted(test_crates)}, fh, sort_keys=True, indent=2)
 
         rust_specs = []
+        # If --enable-rust-tests has been set, run these as a part of the
+        # check step.
         if self.environment.substs.get("MOZ_RUST_TESTS"):
             rust_specs = sorted(
                 mozpath.join(tests.objdir, CARGO_SPEC_FILES["test"])
