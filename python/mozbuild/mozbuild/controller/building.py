@@ -1440,6 +1440,15 @@ AUTOMATION_STEP_ACTIONS = {
     "package-generated-sources": lambda substs: (
         "mozbuild.action.package_generated_sources",
     ),
+    "package": lambda substs: (
+        "mozbuild.action.package_configured",
+        "--mode=package",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    ),
+    "upload": lambda substs: (
+        "mozbuild.action.package_upload",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    ),
 }
 
 AUTOMATION_STEP_TARGETS = ("package-tests",)
@@ -2565,9 +2574,11 @@ class BuildDriver(MozbuildObject):
                             if stderr_line_handler
                             else None,
                         }
-                        if action := AUTOMATION_STEP_ACTIONS.get(step):
+                        if action := AUTOMATION_STEP_ACTIONS.get(
+                            step, lambda substs: None
+                        )(self.substs):
                             step_status = self.run_process(
-                                [self.substs["PYTHON3"], "-m", *action(self.substs)],
+                                [self.substs["PYTHON3"], "-m", *action],
                                 cwd=self.topobjdir,
                                 append_env=append_env,
                                 ensure_exit_code=False,
