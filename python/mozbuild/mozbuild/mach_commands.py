@@ -43,6 +43,7 @@ from mozbuild.base import (
     BinaryNotFoundException,
     BuildEnvironmentNotFoundException,
     MozbuildObject,
+    build_environment,
 )
 from mozbuild.base import MachCommandConditions as conditions
 from mozbuild.util import (
@@ -4190,9 +4191,17 @@ def package_l10n(command_context, locales, verbose=False, package_tests=False):
         )
 
     if package_tests:
-        command_context._run_make(
-            directory=command_context.topobjdir,
-            target=["package-tests", "AB_CD=multi"],
+        command_context.run_process(
+            [
+                command_context.substs["PYTHON3"],
+                "-m",
+                "mozbuild.action.package_tests",
+                "--ab-cd=multi",
+            ],
+            cwd=command_context.topobjdir,
+            append_env=build_environment(
+                command_context.mozconfig["make_extra"], command_context.substs, {}
+            ),
             pass_thru=True,
             ensure_exit_code=True,
         )

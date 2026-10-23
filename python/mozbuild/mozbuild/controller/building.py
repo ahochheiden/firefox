@@ -1406,12 +1406,14 @@ def select_build_steps(what, substs, directory=None):
     enabled_steps = [step for step, enabled in BUILD_STEPS.items() if enabled(substs)]
     if not what:
         return enabled_steps, None
-    steps = [t for t in what if t in BUILD_STEPS]
-    if disabled := [step for step in steps if step not in enabled_steps]:
+    steps = [t for t in what if t in BUILD_STEPS or t in AUTOMATION_STEP_TARGETS]
+    if disabled := [
+        step for step in steps if step in BUILD_STEPS and step not in enabled_steps
+    ]:
         raise ValueError(f"Not enabled in this build: {', '.join(disabled)}")
-    targets = [t for t in what if t not in BUILD_STEPS]
+    targets = [t for t in what if t not in steps]
     if {"all", "default"} & set(targets):
-        return enabled_steps, targets
+        steps = [*enabled_steps, *(s for s in steps if s not in BUILD_STEPS)]
     return steps, targets
 
 
@@ -1429,10 +1431,18 @@ AUTOMATION_STEPS = {
 }
 
 AUTOMATION_STEP_ACTIONS = {
-    "buildsymbols": ("mozbuild.action.package_symbols",),
-    "uploadsymbols": ("mozbuild.action.package_symbols", "--upload"),
-    "package-generated-sources": ("mozbuild.action.package_generated_sources",),
+    "package-tests": lambda substs: (
+        "mozbuild.action.package_tests",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    ),
+    "buildsymbols": lambda substs: ("mozbuild.action.package_symbols",),
+    "uploadsymbols": lambda substs: ("mozbuild.action.package_symbols", "--upload"),
+    "package-generated-sources": lambda substs: (
+        "mozbuild.action.package_generated_sources",
+    ),
 }
+
+AUTOMATION_STEP_TARGETS = ("package-tests",)
 
 # Dependencies between automation build steps
 AUTOMATION_STEP_DEPS = {
@@ -1446,7 +1456,7 @@ AUTOMATION_STEP_DEPS = {
 def select_automation_steps(substs, environ):
     disabled = set()
     # We can't package tests if they aren't enabled.
-    if not substs.get("ENABLE_TESTS"):
+    if not (substs.get("ENABLE_TESTS") and substs.get("MOZ_WIDGET_TOOLKIT")):
         disabled.add("package-tests")
     # Narrow the definition of cross compilation to not include win32 builds
     # on win64.
@@ -1500,6 +1510,8 @@ def run_automation_steps(steps, run_step, keep_going=False):
 def build_step_command(step, substs, environ, topsrcdir, topobjdir, verbose):
     python = substs["PYTHON3"]
     mach = mozpath.join(topsrcdir, "mach")
+    if step in AUTOMATION_STEP_TARGETS:
+        return [python, "-m", *AUTOMATION_STEP_ACTIONS[step](substs)]
     if step == "android-stage-package":
         return [
             python,
@@ -1763,8 +1775,12 @@ class BuildDriver(MozbuildObject):
             except ValueError as e:
                 self.log(logging.ERROR, "build_error", {"error": str(e)}, "{error}")
                 return 1
-            pre_steps = [s for s in steps if s not in POST_BUILD_STEPS]
-            post_steps = [s for s in steps if s in POST_BUILD_STEPS]
+            post_steps = [
+                s
+                for s in steps
+                if s in POST_BUILD_STEPS or s in AUTOMATION_STEP_TARGETS
+            ]
+            pre_steps = [s for s in steps if s not in post_steps]
 
             def run_post_steps(env):
                 if not post_steps:
@@ -2551,7 +2567,7 @@ class BuildDriver(MozbuildObject):
                         }
                         if action := AUTOMATION_STEP_ACTIONS.get(step):
                             step_status = self.run_process(
-                                [self.substs["PYTHON3"], "-m", *action],
+                                [self.substs["PYTHON3"], "-m", *action(self.substs)],
                                 cwd=self.topobjdir,
                                 append_env=append_env,
                                 ensure_exit_code=False,

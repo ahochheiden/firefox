@@ -39,6 +39,18 @@ class TestSelectBuildSteps(unittest.TestCase):
     def test_select_build_steps_not_requested(self):
         self.assertEqual(select_build_steps(["faster"], ARTIFACT), ([], ["faster"]))
 
+    def test_select_build_steps_automation_step(self):
+        self.assertEqual(
+            select_build_steps(["package-tests", "faster"], {}),
+            (["package-tests"], ["faster"]),
+        )
+
+    def test_select_build_steps_all_automation_step(self):
+        self.assertEqual(
+            select_build_steps(["package-tests", "default"], ARTIFACT),
+            (["artifact", "package-tests"], ["default"]),
+        )
+
     def test_select_build_steps_requested_disabled(self):
         with self.assertRaisesRegex(ValueError, "Not enabled in this build: artifact"):
             select_build_steps(["artifact"], {})
@@ -95,6 +107,12 @@ class TestBuildStepCommand(unittest.TestCase):
             "/src",
             "/obj",
             verbose,
+        )
+
+    def test_build_step_command_package_tests(self):
+        self.assertEqual(
+            self._command({"MOZ_UI_LOCALE": "de"}, verbose=True, step="package-tests"),
+            ["python3", "-m", "mozbuild.action.package_tests", "--ab-cd=de"],
         )
 
     def test_build_step_command_fat_aar(self):
