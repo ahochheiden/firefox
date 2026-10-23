@@ -165,9 +165,15 @@ def objdir_preprocess_entries(obj, depdir, configured):
 
 
 TARGET_ACTIONS = {
-    "buildsymbols": ("mozbuild.action.package_symbols",),
-    "uploadsymbols": ("mozbuild.action.package_symbols", "--upload"),
-    "package-generated-sources": ("mozbuild.action.package_generated_sources",),
+    "package-tests": lambda substs: (
+        "mozbuild.action.package_tests",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    ),
+    "buildsymbols": lambda substs: ("mozbuild.action.package_symbols",),
+    "uploadsymbols": lambda substs: ("mozbuild.action.package_symbols", "--upload"),
+    "package-generated-sources": lambda substs: (
+        "mozbuild.action.package_generated_sources",
+    ),
 }
 
 

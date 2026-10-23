@@ -229,6 +229,28 @@ class TestMakeBuild(unittest.TestCase):
             [(self._tmp.name, True), (self._tmp.name, True)],
         )
 
+    def test_make_build_automation_package_tests(self):
+        status, calls, _ = self._run(
+            environ={"MOZ_AUTOMATION": "1"},
+            append_env={"MOZ_AUTOMATION_PACKAGE_TESTS": "1"},
+            substs={
+                **COMPILED,
+                "PYTHON3": "python3",
+                "MOZ_UI_LOCALE": "de",
+            },
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            calls,
+            [
+                ("make", "--output-sync=line"),
+                "BUILDSTATUS TIERS package-tests",
+                "BUILDSTATUS TIER_START package-tests",
+                ("python3", "-m", "mozbuild.action.package_tests", "--ab-cd=de"),
+                "BUILDSTATUS TIER_FINISH package-tests",
+            ],
+        )
+
     def test_make_build_automation_step_failure(self):
         status, calls, _ = self._run(
             environ={"MOZ_AUTOMATION": "1"},
@@ -376,7 +398,11 @@ ALL_STEPS = {
     "MOZ_AUTOMATION_CHECK": "1",
 }
 
-COMPILED = {"COMPILE_ENVIRONMENT": True, "ENABLE_TESTS": True}
+COMPILED = {
+    "COMPILE_ENVIRONMENT": True,
+    "ENABLE_TESTS": True,
+    "MOZ_WIDGET_TOOLKIT": "gtk",
+}
 
 
 STEPS = [
@@ -405,20 +431,36 @@ class TestSelectAutomationSteps(unittest.TestCase):
 
     def test_select_automation_steps_without_tests(self):
         self.assertEqual(
-            building.select_automation_steps({"COMPILE_ENVIRONMENT": True}, ALL_STEPS),
+            building.select_automation_steps(
+                {"COMPILE_ENVIRONMENT": True, "MOZ_WIDGET_TOOLKIT": "gtk"}, ALL_STEPS
+            ),
+            STEPS[1:],
+        )
+
+    def test_select_automation_steps_without_widget_toolkit(self):
+        self.assertEqual(
+            building.select_automation_steps(
+                {"COMPILE_ENVIRONMENT": True, "ENABLE_TESTS": True}, ALL_STEPS
+            ),
             STEPS[1:],
         )
 
     def test_select_automation_steps_no_compile_environment(self):
         self.assertEqual(
-            building.select_automation_steps({"ENABLE_TESTS": True}, ALL_STEPS),
+            building.select_automation_steps(
+                {"ENABLE_TESTS": True, "MOZ_WIDGET_TOOLKIT": "gtk"}, ALL_STEPS
+            ),
             ["package-tests", "upload"],
         )
 
     def test_select_automation_steps_artifact_build(self):
         self.assertEqual(
             building.select_automation_steps(
-                {"MOZ_ARTIFACT_BUILDS": True, "ENABLE_TESTS": True},
+                {
+                    "MOZ_ARTIFACT_BUILDS": True,
+                    "ENABLE_TESTS": True,
+                    "MOZ_WIDGET_TOOLKIT": "gtk",
+                },
                 {**ALL_STEPS, "USE_ARTIFACT": "1"},
             ),
             STEPS[:-1],

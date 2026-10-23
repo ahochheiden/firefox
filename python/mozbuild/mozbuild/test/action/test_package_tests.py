@@ -12,6 +12,7 @@ from unittest import mock
 
 import mozpack.path as mozpath
 import mozunit
+from mozpack.manifests import InstallManifest
 
 from mozbuild.action import package_tests
 
@@ -294,6 +295,67 @@ class TestPackageTests(unittest.TestCase):
             ],
         )
 
+    def test_package_tests_install_test_files(self):
+        source = mozpath.join(self.topsrcdir, "testing", "xpcshell", "head.js")
+        self._write(source)
+        manifest = InstallManifest()
+        manifest.add_copy(source, "xpcshell/head.js")
+        manifest.write(
+            path=mozpath.join(
+                self.topobjdir, "_build_manifests", "install", "_test_files"
+            )
+        )
+        package_tests.install_test_files(self.topobjdir)
+        self.assertEqual(
+            sorted(
+                mozpath.relpath(mozpath.join(root, name), self.topobjdir)
+                for root, _, files in os.walk(mozpath.join(self.topobjdir, "_tests"))
+                for name in files
+            ),
+            ["_tests/gtest/dependentlibs.list.gtest", "_tests/xpcshell/head.js"],
+        )
+        track = InstallManifest(
+            path=mozpath.join(self.topobjdir, "install__test_files.track")
+        )
+        self.assertEqual(len(track), 1)
+        self.assertIn("xpcshell/head.js", track)
+
+    def test_package_tests_main_order(self):
+        calls = mock.Mock()
+        calls.download.return_value = 0
+        calls.archives.return_value = 0
+        substs = {"TEST_PKGS_TARZST": ["common"]}
+        with contextlib.ExitStack() as es:
+            es.enter_context(mock.patch.object(package_tests, "buildconfig"))
+            package_tests.buildconfig.substs = substs
+            package_tests.buildconfig.topsrcdir = self.topsrcdir
+            package_tests.buildconfig.topobjdir = self.topobjdir
+            es.enter_context(
+                mock.patch.object(package_tests, "PackagePaths", return_value=calls)
+            )
+            for name, attr in (
+                ("install_test_files", "install"),
+                ("stage", "stage"),
+                ("write_test_packages_manifest", "manifest"),
+                ("write_test_archives", "archives"),
+            ):
+                es.enter_context(
+                    mock.patch.object(package_tests, name, getattr(calls, attr))
+                )
+            es.enter_context(
+                mock.patch.object(
+                    package_tests.download_wpt_manifest, "main", calls.download
+                )
+            )
+            es.enter_context(mock.patch.dict(os.environ, {"UPLOAD_PATH": "/upload"}))
+            status = package_tests.main(["--ab-cd=de"])
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            [name for name, _, _ in calls.mock_calls],
+            ["install", "stage", "manifest", "download", "archives"],
+        )
+        self.assertEqual(calls.install.call_args, mock.call(self.topobjdir))
+
     def test_package_tests_archives_failure(self):
         with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
             status, _ = self._archives(
@@ -331,6 +393,7 @@ class TestPackageTestsMain(unittest.TestCase):
             es.enter_context(
                 mock.patch.object(package_tests.buildconfig, "topobjdir", "/obj")
             )
+            es.enter_context(mock.patch.object(package_tests, "install_test_files"))
             es.enter_context(
                 mock.patch.object(package_tests, "stage", side_effect=stage_error)
             )
@@ -376,6 +439,10 @@ class TestPackageTestsMain(unittest.TestCase):
         self.assertEqual(
             archives.call_args.args[3], "firefox-156.0a1.multi.linux-x86_64"
         )
+
+    def test_package_tests_main_simple_package_name(self):
+        _, archives = self._main({"MOZ_SIMPLE_PACKAGE_NAME": "target"})
+        self.assertEqual(archives.call_args.args[3], "target")
 
     def test_package_tests_main_wpt_manifest_failure(self):
         status, archives = self._main({}, download_status=1)

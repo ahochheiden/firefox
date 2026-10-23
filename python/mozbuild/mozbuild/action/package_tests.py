@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import buildconfig
 import mozpack.path as mozpath
 
-from mozbuild.action import download_wpt_manifest
+from mozbuild.action import download_wpt_manifest, process_install_manifest
 from mozbuild.packaging import PackagePaths
 
 TEST_EXTENSIONS = ("specialpowers@mozilla.org.xpi",)
@@ -209,6 +209,15 @@ def write_test_archives(archives, topobjdir, archive_dir, basename):
     return next((status for status in statuses if status), 0)
 
 
+def install_test_files(topobjdir):
+    process_install_manifest.main([
+        "--track",
+        mozpath.join(topobjdir, "install__test_files.track"),
+        mozpath.join(topobjdir, "_tests"),
+        mozpath.join(topobjdir, "_build_manifests", "install", "_test_files"),
+    ])
+
+
 def _parser():
     parser = argparse.ArgumentParser(description="Stage and archive the test packages.")
     parser.add_argument("--ab-cd", default="en-US", help="The locale being packaged")
@@ -227,6 +236,8 @@ def main(argv):
         simple_name=os.environ.get("MOZ_SIMPLE_PACKAGE_NAME") or None,
     )
     archive_dir = os.environ.get("UPLOAD_PATH") or paths.pkg_output_dir
+    # Prepare _tests before any of the other staging/packaging steps.
+    install_test_files(topobjdir)
     try:
         stage(substs, topsrcdir, topobjdir)
         write_test_packages_manifest(substs, topsrcdir, paths)
