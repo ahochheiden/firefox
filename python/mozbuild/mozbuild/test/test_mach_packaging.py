@@ -5,6 +5,7 @@
 import contextlib
 import inspect
 import os
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -490,12 +491,58 @@ class TestMultiLocaleCommand(unittest.TestCase):
                 )
 
         self.assertEqual(rc, 0)
-        context.run_process.assert_called_once_with(
-            ["python3", "-m", "mozbuild.action.package_tests", "--ab-cd=multi"],
-            cwd="/obj",
-            append_env={"UPLOAD_PATH": "/upload"},
-            pass_thru=True,
-            ensure_exit_code=True,
+        self.assertEqual(
+            context.run_process.call_args_list[1:],
+            [
+                mock.call(
+                    ["python3", "-m", "mozbuild.action.package_tests", "--ab-cd=multi"],
+                    cwd="/obj",
+                    append_env={"UPLOAD_PATH": "/upload"},
+                    pass_thru=True,
+                    ensure_exit_code=True,
+                )
+            ],
+        )
+
+    def test_chrome(self):
+        context = _context(self._substs())
+        with self._prerequisites():
+            with _routed():
+                mach_commands.package_l10n(context, locales=["fr", "en-US", "de"])
+
+        self.assertEqual(
+            context.run_process.call_args_list[0],
+            mock.call(
+                [
+                    sys.executable,
+                    "/src/mach",
+                    "--log-no-times",
+                    "build",
+                    "--unordered",
+                    "--no-completion-messages",
+                    "chrome-de",
+                    "chrome-fr",
+                ],
+                cwd="/obj",
+                append_env={
+                    "GRADLE_INVOKED_WITHIN_MACH_BUILD": "1",
+                    "MOZ_CHROME_MULTILOCALE": "de fr",
+                },
+                pass_thru=True,
+                ensure_exit_code=True,
+            ),
+        )
+        context._run_make.assert_not_called()
+
+    def test_chrome_verbose(self):
+        context = _context(self._substs())
+        with self._prerequisites():
+            with _routed():
+                mach_commands.package_l10n(context, locales=["de"], verbose=True)
+
+        self.assertEqual(
+            context.run_process.call_args_list[0].args[0][3:],
+            ["build", "--unordered", "--no-completion-messages", "chrome-de", "-v"],
         )
 
     def test_upload(self):

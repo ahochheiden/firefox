@@ -11,6 +11,7 @@ import mozunit
 from mozbuild.controller.building import (
     BuildDriver,
     build_step_command,
+    group_make_targets,
     select_build_steps,
 )
 
@@ -112,6 +113,28 @@ class TestSelectBuildSteps(unittest.TestCase):
             select_build_steps(
                 ["android-archive-geckoview"], {"MOZ_BUILD_APP": "browser"}
             )
+
+
+class TestGroupMakeTargets(unittest.TestCase):
+    PAIRS = [
+        (None, "chrome-de"),
+        (None, "chrome-fr"),
+        ("/obj/dir", "export"),
+        ("/obj/dir", None),
+    ]
+
+    def test_group_make_targets(self):
+        self.assertEqual(group_make_targets(self.PAIRS, False), self.PAIRS)
+
+    def test_group_make_targets_unordered(self):
+        self.assertEqual(
+            group_make_targets(self.PAIRS, True),
+            [
+                (None, ["chrome-de", "chrome-fr"]),
+                ("/obj/dir", ["export"]),
+                ("/obj/dir", []),
+            ],
+        )
 
 
 class TestBuildStepCommand(unittest.TestCase):
