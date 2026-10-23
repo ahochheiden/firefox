@@ -611,7 +611,7 @@ set_config("RUSTDOCFLAGS", depends_if("RUSTDOCFLAGS")(lambda flags: flags[0]))
 # expensive in terms of compile time (especially for code in libxul).
 option(
     "--enable-rust-tests",
-    help="Enable building and running of Rust tests during `make check`",
+    help="Enable building and running of Rust tests during `./mach build check`",
 )
 
 

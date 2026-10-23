@@ -1268,13 +1268,15 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(
             self._target_action_rules(env),
             [
-                ".PHONY: package-tests uploadsymbols package-generated-sources",
+                ".PHONY: package-tests uploadsymbols package-generated-sources check",
                 "package-tests:",
                 "\t$(call py_action,package_tests,--ab-cd=$(AB_CD))",
                 "uploadsymbols:",
                 "\t$(call py_action,package_symbols,--upload)",
                 "package-generated-sources:",
                 "\t$(call py_action,package_generated_sources,)",
+                "check:",
+                "\t$(call py_action,check_tests,)",
             ],
         )
 
