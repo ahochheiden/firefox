@@ -193,6 +193,7 @@ TARGET_ACTIONS = {
     "install": lambda substs: (
         None if substs.get("JS_STANDALONE") else _package_configured("install")(substs)
     ),
+    "package-compare": lambda substs: ("mozbuild.action.package_compare",),
 }
 
 

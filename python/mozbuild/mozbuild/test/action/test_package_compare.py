@@ -29,13 +29,20 @@ class TestPackageCompare(unittest.TestCase):
         defines=(),
         configured=None,
         source="dist",
+        locale_lines=(),
+        pass_manifest=True,
     ):
-        substs = substs if substs is not None else _SUBSTS
+        substs = {"MOZ_BUILD_APP": "browser", **(substs or _SUBSTS)}
         with tempfile.TemporaryDirectory() as tmp:
             manifest = os.path.join(tmp, "package-manifest.in")
+            substs["MOZ_PKG_MANIFEST"] = manifest
             lines = ("#filter substitution", *manifest_lines)
             body = "".join(f"{line}\n" for line in lines)
             self._write(manifest, body)
+            self._write(
+                os.path.join(tmp, "browser", "installer", "locale-manifest.in"),
+                "".join(f"{line}\n" for line in locale_lines),
+            )
             for rel in staged:
                 self._write(os.path.join(tmp, "dist", rel), "")
 
@@ -47,7 +54,7 @@ class TestPackageCompare(unittest.TestCase):
                 topobjdir=tmp,
             ):
                 rc = package_compare.package_compare(
-                    manifest=manifest,
+                    manifest=manifest if pass_manifest else None,
                     source=source and os.path.join(tmp, source),
                     defines=defines,
                     output=out,
@@ -105,6 +112,39 @@ class TestPackageCompare(unittest.TestCase):
         )
 
         self.assertIn("+bin/extra", lines)
+
+    def test_package_defines(self):
+        _, lines = self._compare(
+            ["#ifdef MOZ_EXTRA", "bin/extra", "#endif", "bin/one", "bin/@LPROJ_ROOT@"],
+            ["bin/one", "bin/extra", "bin/en"],
+            substs={**_SUBSTS, "PACKAGE_TOOLKIT_DEFINES": "-DMOZ_EXTRA=1"},
+        )
+
+        self.assertEqual(lines, [])
+
+    def test_locale_manifest_define(self):
+        _, lines = self._compare(
+            ["#ifdef PKG_LOCALE_MANIFEST", "#include @PKG_LOCALE_MANIFEST@", "#endif"],
+            ["bin/locale"],
+            locale_lines=["bin/locale"],
+        )
+
+        self.assertEqual(lines, [])
+
+    def test_manifest_default(self):
+        rc, lines = self._compare(["bin/one"], ["bin/one"], pass_manifest=False)
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(lines, [])
+
+    def test_manifest_not_configured(self):
+        with mock.patch.multiple(
+            package_compare.buildconfig, substs=_SUBSTS, topobjdir="/obj"
+        ), mock.patch("sys.stderr", new_callable=StringIO) as err:
+            rc = package_compare.package_compare()
+
+        self.assertEqual(rc, 1)
+        self.assertEqual(err.getvalue(), "This application has no package manifest.\n")
 
     def test_defines_configured(self):
         _, lines = self._compare(

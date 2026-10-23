@@ -177,6 +177,14 @@ class TestPackageOptions(unittest.TestCase):
         options = self._options(substs={**_SUBSTS, "MOZ_PKG_FATAL_WARNINGS": "1"})
         self.assertFalse(options["ignore_errors"])
 
+    def test_fatal_warnings_environment(self):
+        substs = {**_SUBSTS, "MOZ_PKG_FATAL_WARNINGS": "1"}
+        options = self._options(substs=substs, environ={"MOZ_PKG_FATAL_WARNINGS": "0"})
+        self.assertTrue(options["ignore_errors"])
+
+        options = self._options(environ={"MOZ_PKG_FATAL_WARNINGS": "1"})
+        self.assertFalse(options["ignore_errors"])
+
     def test_warn_dupes(self):
         options = self._options()
         self.assertFalse(options["warn_dupes"])
