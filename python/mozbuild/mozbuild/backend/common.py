@@ -8,7 +8,7 @@ import os
 import pathlib
 from collections import defaultdict
 from operator import itemgetter
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import mozpack.path as mozpath
 
@@ -207,7 +207,8 @@ class LocaleRepackDescription(NamedTuple):
     scan, merge and stage the locale. ``merge_tree`` holds the merged sources,
     ``xpi_stage`` the staged locale and ``l10n_stage`` the repackaged
     application. ``packaging`` names the packaging steps of this build, in
-    order.
+    order. ``nsis_stamp`` is the staged installer the repackaged archive also
+    needs, or None.
     """
 
     locale: str
@@ -221,6 +222,7 @@ class LocaleRepackDescription(NamedTuple):
     langpack_metadata: str
     langpack_includes: tuple
     packaging: tuple
+    nsis_stamp: Optional[str]
 
 
 def locale_repack_description(obj):
@@ -251,6 +253,11 @@ def locale_repack_description(obj):
             *substs.get("MOZ_PKG_LANGPACK_SUBDIRS", []),
         ),
         packaging=packaging,
+        nsis_stamp=mozpath.join(
+            substs["MOZ_BUILD_APP"], "installer", "windows", "nsis-stage.stamp"
+        )
+        if substs.get("MAKENSISU")
+        else None,
     )
 
 
