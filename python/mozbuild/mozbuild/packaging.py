@@ -176,12 +176,19 @@ class PackagePaths:
 
 
 def configured_package_paths(
-    *, substs: Mapping[str, str], topobjdir: str
+    *,
+    substs: Mapping[str, str],
+    topobjdir: str,
+    ab_cd: Optional[str] = None,
+    environ: Optional[Mapping[str, str]] = None,
 ) -> PackagePaths:
+    environ = environ or {}
     return PackagePaths(
         substs=substs,
         dist_dir=mozpath.join(topobjdir, "dist"),
-        ab_cd=substs.get("MOZ_UI_LOCALE", "en-US"),
+        ab_cd=ab_cd or substs.get("MOZ_UI_LOCALE", "en-US"),
+        pkg_dir=environ.get("MOZ_PKG_DIR") or None,
+        simple_name=environ.get("MOZ_SIMPLE_PACKAGE_NAME") or None,
     )
 
 

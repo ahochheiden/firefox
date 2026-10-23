@@ -8,6 +8,7 @@ from mozbuild.packaging import (
     NO_PKG_FILES,
     PackagePaths,
     all_locales,
+    configured_package_paths,
     echo_command,
     jsshell_name,
     langpack_basename,
@@ -27,6 +28,23 @@ _SUBSTS = {
     "OS_ARCH": "WINNT",
     "OS_TARGET": "WINNT",
 }
+
+
+def test_configured_package_paths_environ():
+    paths = configured_package_paths(
+        substs=_SUBSTS,
+        topobjdir="/obj",
+        ab_cd="de",
+        environ={"MOZ_SIMPLE_PACKAGE_NAME": "target", "MOZ_PKG_DIR": "pkg"},
+    )
+    assert (paths.package, paths.pkg_dir) == ("target.zip", "pkg")
+
+
+def test_configured_package_paths_defaults():
+    paths = configured_package_paths(
+        substs={**_SUBSTS, "MOZ_UI_LOCALE": "fr"}, topobjdir="/obj"
+    )
+    assert (paths.package, paths.pkg_dir) == ("firefox-156.0a1.fr.win64.zip", "firefox")
 
 
 def test_no_pkg_files_with_manifest():
