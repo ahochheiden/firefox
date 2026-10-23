@@ -3,8 +3,3 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 include  $(topsrcdir)/toolkit/mozapps/installer/package-name.mk
-
-# make -j1 because dependencies in l10n build targets don't work
-# with parallel builds
-merge-% chrome-%:
-	$(MAKE) -j1 -C mobile/android/locales $@
