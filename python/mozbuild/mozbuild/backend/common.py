@@ -28,6 +28,7 @@ from mozbuild.frontend.data import (
     HostSources,
     IPDLCollection,
     JsShellArchive,
+    LegacyRunTests,
     MacOSBundle,
     Program,
     RustTests,
@@ -174,6 +175,7 @@ TARGET_ACTIONS = {
     "package-generated-sources": lambda substs: (
         "mozbuild.action.package_generated_sources",
     ),
+    "check": lambda substs: ("mozbuild.action.check_tests",),
     "package": lambda substs: (
         "mozbuild.action.package_configured",
         "--mode=package",
@@ -350,6 +352,7 @@ class CommonBackend(BuildBackend):
         self._rust_libraries_for_spec = []
         self._rust_programs_for_spec = defaultdict(list)
         self._rust_tests_for_spec = []
+        self._check_tests = []
         self._macos_bundles = []
         self._macos_bundle_specs = {}
 
@@ -560,6 +563,10 @@ class CommonBackend(BuildBackend):
             self._rust_tests_for_spec.append(obj)
             return False
 
+        elif isinstance(obj, LegacyRunTests):
+            self._check_tests.extend(self._check_test(obj, test) for test in obj.tests)
+            return False
+
         elif isinstance(obj, MacOSBundle):
             self._macos_bundle_specs[obj] = macos_bundle_spec(
                 obj, self.environment.topobjdir
@@ -725,6 +732,20 @@ class CommonBackend(BuildBackend):
         with self._write_file(mozpath.join(topobjdir, "rust-tests.json")) as fh:
             json.dump({"crates": sorted(test_crates)}, fh, sort_keys=True, indent=2)
 
+        rust_specs = []
+        if self.environment.substs.get("MOZ_RUST_TESTS"):
+            rust_specs = sorted(
+                mozpath.join(tests.objdir, CARGO_SPEC_FILES["test"])
+                for tests in self._rust_tests_for_spec
+            )
+        with self._write_file(mozpath.join(topobjdir, "check-tests.json")) as fh:
+            json.dump(
+                {"rust": rust_specs, "tests": self._check_tests},
+                fh,
+                sort_keys=True,
+                indent=2,
+            )
+
         with self._write_file(mozpath.join(topobjdir, "macos-bundles.json")) as fh:
             json.dump(
                 {"bundles": sorted(self._macos_bundles, key=itemgetter("spec"))},
@@ -732,6 +753,22 @@ class CommonBackend(BuildBackend):
                 sort_keys=True,
                 indent=2,
             )
+
+    def _check_test(self, obj, test):
+        def path(arg):
+            return mozpath.normsep(Path(obj._context, arg).full_path)
+
+        program, *args = test["args"]
+        return {
+            "argv": [
+                path(program),
+                *(arg if arg.startswith("-") else path(arg) for arg in args),
+            ],
+            "cwd": mozpath.normsep(obj.objdir),
+            "depends": [path(dep) for dep in test["depends"]],
+            "description": test["description"],
+            "env": test["env"] or {},
+        }
 
     def _expand_libs(self, input_bin):
         os_libs = []

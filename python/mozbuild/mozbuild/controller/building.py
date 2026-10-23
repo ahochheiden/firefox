@@ -1431,7 +1431,7 @@ AUTOMATION_STEPS = {
     "check": "MOZ_AUTOMATION_CHECK",
 }
 
-DRIVER_STEPS = ("package-tests",)
+DRIVER_STEPS = ("package-tests", "check")
 
 # Dependencies between automation build steps
 AUTOMATION_STEP_DEPS = {
@@ -1772,7 +1772,14 @@ class BuildDriver(MozbuildObject):
             def run_post_steps(env):
                 if not post_steps:
                     return 0
-                return self._run_build_steps(post_steps, substs, output, verbose, env)
+                return self._run_build_steps_with_jobserver(
+                    post_steps,
+                    substs,
+                    output,
+                    verbose,
+                    env,
+                    self.resolve_num_jobs(jobs, job_size),
+                )
 
             if pre_steps:
                 status = self._run_build_steps(
@@ -2347,6 +2354,15 @@ class BuildDriver(MozbuildObject):
             to_write = "\n".join([line.rstrip() for line in to_write.splitlines()])
             fh.write(to_write)
 
+    def _run_build_steps_with_jobserver(
+        self, steps, substs, output, verbose, append_env, jobs
+    ):
+        if "MAKEFLAGS" in append_env:
+            return self._run_build_steps(steps, substs, output, verbose, append_env)
+        with jobserver(jobs, substs["GMAKE"]) as makeflags:
+            env = {**append_env, "MAKEFLAGS": makeflags}
+            return self._run_build_steps(steps, substs, output, verbose, env)
+
     def _run_build_steps(self, steps, substs, output, verbose, append_env):
         output.on_stdout_line(f"BUILDSTATUS TIERS {' '.join(steps)}")
         for step in steps:
@@ -2530,32 +2546,26 @@ class BuildDriver(MozbuildObject):
                         )
 
                     def run_step(step):
-                        if step != "check":
-                            emit(line_handler, f"BUILDSTATUS TIER_START {step}")
+                        emit(line_handler, f"BUILDSTATUS TIER_START {step}")
                         handlers = {
                             "line_handler": prefixed(step, line_handler),
                             "stderr_line_handler": prefixed(step, stderr_line_handler)
                             if stderr_line_handler
                             else None,
                         }
-                        if action := TARGET_ACTIONS.get(step, lambda substs: None)(
-                            self.substs
-                        ):
-                            step_status = self.run_process(
-                                [self.substs["PYTHON3"], "-m", *action],
-                                cwd=self.topobjdir,
-                                append_env=append_env,
-                                ensure_exit_code=False,
-                                ignore_children=True,
-                                **handlers,
-                            )
-                        else:
-                            step_status = run_make(
-                                step,
-                                *(["--keep-going"] if step == "check" else []),
-                                **handlers,
-                            )
-                        if not step_status and step != "check":
+                        step_status = self.run_process(
+                            [
+                                self.substs["PYTHON3"],
+                                "-m",
+                                *TARGET_ACTIONS[step](self.substs),
+                            ],
+                            cwd=self.topobjdir,
+                            append_env=append_env,
+                            ensure_exit_code=False,
+                            ignore_children=True,
+                            **handlers,
+                        )
+                        if not step_status:
                             emit(line_handler, f"BUILDSTATUS TIER_FINISH {step}")
                         return step_status
 

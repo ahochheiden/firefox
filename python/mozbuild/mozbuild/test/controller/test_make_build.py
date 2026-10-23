@@ -25,7 +25,7 @@ class TestMakeBuild(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def _driver(self, make_extra, make_status, substs, make_lines=()):
+    def _driver(self, make_extra, make_status, substs, make_lines=(), process_status=0):
         statuses = iter(make_status)
 
         def run_make(target, **kwargs):
@@ -47,7 +47,7 @@ class TestMakeBuild(unittest.TestCase):
             self.calls.append((*args, kwargs["append_env"]))
             if "--stats-format=json" in args:
                 kwargs["line_handler"]("{}")
-            return 0
+            return process_status
 
         driver.run_process.side_effect = run_process
         driver._run_make.side_effect = run_make
@@ -63,9 +63,10 @@ class TestMakeBuild(unittest.TestCase):
         post_status=None,
         append_env=None,
         make_lines=(),
+        process_status=0,
     ):
         driver = self.driver = self._driver(
-            list(make_extra), make_status, substs or {}, make_lines
+            list(make_extra), make_status, substs or {}, make_lines, process_status
         )
         kwargs = {}
         if post_status is not None:
@@ -169,28 +170,6 @@ class TestMakeBuild(unittest.TestCase):
             [True, True, True],
         )
 
-    def test_make_build_automation_steps(self):
-        status, calls, _ = self._run(
-            environ={"MOZ_AUTOMATION": "1"},
-            append_env={"MOZ_AUTOMATION_CHECK": "1"},
-            substs={"COMPILE_ENVIRONMENT": True},
-            make_status=(0, 0),
-            make_lines=["out", "BUILDSTATUS TIER_START check"],
-        )
-        self.assertEqual(status, 0)
-        self.assertEqual(
-            calls,
-            [
-                ("make", "--output-sync=line"),
-                "out",
-                "BUILDSTATUS TIER_START check",
-                "BUILDSTATUS TIERS check",
-                ("make", "--output-sync=line", "check", "--keep-going"),
-                "check> out",
-                "BUILDSTATUS TIER_START check",
-            ],
-        )
-
     def test_make_build_automation_step_actions(self):
         status, calls, _ = self._run(
             environ={"MOZ_AUTOMATION": "1"},
@@ -275,12 +254,30 @@ class TestMakeBuild(unittest.TestCase):
             ],
         )
 
+    def test_make_build_automation_check(self):
+        status, calls, _ = self._run(
+            environ={"MOZ_AUTOMATION": "1"},
+            append_env={"MOZ_AUTOMATION_CHECK": "1"},
+            substs={"COMPILE_ENVIRONMENT": True, "PYTHON3": "python3"},
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            calls,
+            [
+                ("make", "--output-sync=line"),
+                "BUILDSTATUS TIERS check",
+                "BUILDSTATUS TIER_START check",
+                ("python3", "-m", "mozbuild.action.check_tests"),
+                "BUILDSTATUS TIER_FINISH check",
+            ],
+        )
+
     def test_make_build_automation_step_failure(self):
         status, calls, _ = self._run(
             environ={"MOZ_AUTOMATION": "1"},
             append_env={"MOZ_AUTOMATION_CHECK": "1"},
-            substs={"COMPILE_ENVIRONMENT": True},
-            make_status=(0, 2),
+            substs={"COMPILE_ENVIRONMENT": True, "PYTHON3": "python3"},
+            process_status=2,
         )
         self.assertEqual(status, 2)
         self.assertEqual(
@@ -288,7 +285,8 @@ class TestMakeBuild(unittest.TestCase):
             [
                 ("make", "--output-sync=line"),
                 "BUILDSTATUS TIERS check",
-                ("make", "--output-sync=line", "check", "--keep-going"),
+                "BUILDSTATUS TIER_START check",
+                ("python3", "-m", "mozbuild.action.check_tests"),
             ],
         )
 

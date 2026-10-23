@@ -115,6 +115,12 @@ class TestBuildStepCommand(unittest.TestCase):
             ["python3", "-m", "mozbuild.action.package_tests", "--ab-cd=de"],
         )
 
+    def test_build_step_command_check(self):
+        self.assertEqual(
+            self._command({}, verbose=True, step="check"),
+            ["python3", "-m", "mozbuild.action.check_tests"],
+        )
+
     def test_build_step_command_fat_aar(self):
         self.assertEqual(
             self._command(
@@ -363,6 +369,40 @@ class TestRunBuildSteps(unittest.TestCase):
         self.assertEqual(
             self._run(2),
             (2, ["BUILDSTATUS TIERS artifact", "BUILDSTATUS TIER_START artifact"]),
+        )
+
+
+class TestRunBuildStepsWithJobserver(unittest.TestCase):
+    def _run(self, append_env, makeflags):
+        driver = mock.Mock()
+        driver._run_build_steps.return_value = 0
+        with mock.patch("mozbuild.controller.building.jobserver") as jobserver:
+            jobserver.return_value.__enter__.return_value = makeflags
+            BuildDriver._run_build_steps_with_jobserver(
+                driver, ["check"], {"GMAKE": "make"}, "output", False, append_env, 8
+            )
+        return driver._run_build_steps.call_args, jobserver
+
+    def test_run_build_steps_with_jobserver(self):
+        call, jobserver = self._run({"FOO": "1"}, "-j8 --jobserver-auth=x")
+        jobserver.assert_called_once_with(8, "make")
+        self.assertEqual(
+            call,
+            mock.call(
+                ["check"],
+                {"GMAKE": "make"},
+                "output",
+                False,
+                {"FOO": "1", "MAKEFLAGS": "-j8 --jobserver-auth=x"},
+            ),
+        )
+
+    def test_run_build_steps_with_inherited_makeflags(self):
+        env = {"MAKEFLAGS": "-j8"}
+        call, jobserver = self._run(env, None)
+        jobserver.assert_not_called()
+        self.assertEqual(
+            call, mock.call(["check"], {"GMAKE": "make"}, "output", False, env)
         )
 
 
