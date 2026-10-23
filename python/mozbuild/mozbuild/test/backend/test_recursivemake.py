@@ -486,8 +486,7 @@ class TestRecursiveMakeBackend(BackendTester):
                 "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
                 "$(if $(MOZ_PACKAGER_MINIFY),--minify) $(MOZ_PACKAGE_EXTRA_ARGS))",
                 "package-win32-installer-de: repackage-zip-de",
-                "\t$(MAKE) -C ../installer/windows CONFIG_DIR=l10ngen/de "
-                "ZIP_IN='$(ZIP_OUT)' AB_CD=de installer",
+                "\t$(call py_action,l10n_installer de,--locale=de)",
                 "installers-de: langpack-de repackage-zip-de package-win32-installer-de",
                 ".PHONY: de.l10n-listing merge-de l10n-de chrome-de langpack-de "
                 "repackage-zip-de package-win32-installer-de installers-de",
