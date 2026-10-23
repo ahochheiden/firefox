@@ -439,10 +439,12 @@ class RecursiveMakeBackend(MakeBackend):
         return summary
 
     def _get_backend_file_for(self, obj):
-        # For generated files that we put in the export or misc tiers, we use
-        # the top-level backend file, so that what reads one can depend on it
-        # from the top level Makefile.
-        if isinstance(obj, GeneratedFile) and not obj.required_during_compile:
+        # For generated files that we put in the export or misc tiers, and for
+        # locale repacks, we use the top-level backend file, so that what reads
+        # one can depend on it from the top level Makefile.
+        if (
+            isinstance(obj, GeneratedFile) and not obj.required_during_compile
+        ) or isinstance(obj, LocaleRepack):
             objdir = self.environment.topobjdir
         else:
             objdir = obj.objdir
@@ -1709,10 +1711,11 @@ class RecursiveMakeBackend(MakeBackend):
         config = mozpath.join(
             "$(topsrcdir)", mozpath.relpath(obj.l10n_toml.full_path, obj.topsrcdir)
         )
-        scan = f"{locale}.l10n-listing"
+        scan = mozpath.join(obj.relobjdir, f"{locale}.l10n-listing")
         listing = f"{scan}.txt"
-        merge = f"{locale}.merge.stamp"
-        stage = f"{locale}.stage.stamp"
+        merge = mozpath.join(obj.relobjdir, f"{locale}.merge.stamp")
+        stage = mozpath.join(obj.relobjdir, f"{locale}.stage.stamp")
+        deps = mozpath.join(obj.relobjdir, "$(MDDEPDIR)")
         base_merge = mozpath.join("$(topobjdir)", obj.relobjdir, "merge-dir")
         installers = []
         if obj.config.substs.get("MOZ_WIDGET_TOOLKIT") != "android":
@@ -1724,7 +1727,7 @@ class RecursiveMakeBackend(MakeBackend):
         mk.create_rule([scan]).add_commands([
             f"$(call py_action,l10n_listing {locale},--locale={locale} "
             f"--config={config} --l10n-base=$(L10NBASEDIR) --output={listing} "
-            f"--dep-file=$(MDDEPDIR)/{merge}.pp --dep-target={merge})"
+            f"--dep-file={deps}/{locale}.merge.stamp.pp --dep-target={merge})"
         ])
         mk.add_statement(f"{listing}: {scan} ;")
         mk.create_rule([merge]).add_dependencies([listing]).add_commands([
@@ -1741,7 +1744,7 @@ class RecursiveMakeBackend(MakeBackend):
             f"--merge-tree={base_merge}/{locale} "
             f"--dest=$(DIST)/xpi-stage/locale-{locale} "
             "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) "
-            f"--dep-file=$(MDDEPDIR)/{stage}.pp --dep-target={stage})",
+            f"--dep-file={deps}/{locale}.stage.stamp.pp --dep-target={stage})",
             "@$(TOUCH) $@",
         ])
         mk.create_rule([f"merge-{locale}"]).add_dependencies([merge])
@@ -1765,7 +1768,8 @@ class RecursiveMakeBackend(MakeBackend):
             *installers,
         ])
         mk.add_statement(
-            f"EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/{merge}.pp $(MDDEPDIR)/{stage}.pp"
+            f"EXTRA_MDDEPEND_FILES += {deps}/{locale}.merge.stamp.pp "
+            f"{deps}/{locale}.stage.stamp.pp"
         )
         mk.dump(backend_file, removal_guard=False)
 
@@ -1793,9 +1797,19 @@ class RecursiveMakeBackend(MakeBackend):
             "--max-app-ver=$(MOZ_APP_MAXVERSION) --app-name='$(MOZ_APP_DISPLAYNAME)' "
             f"--l10n-basedir='$(L10NBASEDIR)' {includes})",
         ])
-        mk.create_rule([f"repackage-zip-{locale}"]).add_dependencies([
-            stage
-        ]).add_commands([
+        repackage_deps = [stage]
+        if obj.config.substs.get("MAKENSISU"):
+            repackage_deps.append(
+                mozpath.join(
+                    obj.config.substs["MOZ_BUILD_APP"],
+                    "installer",
+                    "windows",
+                    "nsis-stage.stamp",
+                )
+            )
+        mk.create_rule([f"repackage-zip-{locale}"]).add_dependencies(
+            repackage_deps
+        ).add_commands([
             f"$(call py_action,l10n_repackage {locale},--locale={locale} "
             f"--mach=$(topsrcdir)/mach --l10n-stage='$(ABS_DIST)/l10n-stage/{locale}' "
             f"--xpi-stage='$(ABS_DIST)/xpi-stage/locale-{locale}' "
@@ -1803,9 +1817,6 @@ class RecursiveMakeBackend(MakeBackend):
             "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
             "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
             f"--real-locale-mergedir='{locale_merge}' "
-            "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
-            "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
-            "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
             "$(if $(MOZ_PACKAGER_MINIFY),--minify) $(MOZ_PACKAGE_EXTRA_ARGS))",
         ])
         if f"package-win32-installer-{locale}" in installers:

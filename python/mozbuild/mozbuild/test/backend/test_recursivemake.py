@@ -349,7 +349,7 @@ class TestRecursiveMakeBackend(BackendTester):
     def _locale_repack_lines(self, env):
         with open(mozpath.join(env.topobjdir, "backend.mk")) as fh:
             lines = fh.read().splitlines()
-        start = lines.index("de.l10n-listing:")
+        start = lines.index("locales/de.l10n-listing:")
         end = next(i for i, l in enumerate(lines) if l.startswith("EXTRA_MDDEPEND"))
         return lines[start : end + 1]
 
@@ -361,57 +361,58 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(
             self._locale_repack_lines(env),
             [
-                "de.l10n-listing:",
+                "locales/de.l10n-listing:",
                 "\t$(call py_action,l10n_listing de,--locale=de "
-                "--config=$(topsrcdir)/l10n.toml --l10n-base=$(L10NBASEDIR) "
-                "--output=de.l10n-listing.txt "
-                "--dep-file=$(MDDEPDIR)/de.merge.stamp.pp --dep-target=de.merge.stamp)",
-                "de.l10n-listing.txt: de.l10n-listing ;",
-                "de.merge.stamp: de.l10n-listing.txt",
+                "--config=$(topsrcdir)/locales/l10n.toml --l10n-base=$(L10NBASEDIR) "
+                "--output=locales/de.l10n-listing.txt "
+                "--dep-file=locales/$(MDDEPDIR)/de.merge.stamp.pp "
+                "--dep-target=locales/de.merge.stamp)",
+                "locales/de.l10n-listing.txt: locales/de.l10n-listing ;",
+                "locales/de.merge.stamp: locales/de.l10n-listing.txt",
                 "\t$(call py_action,l10n_merge de,--locale=de "
-                "--config=$(topsrcdir)/l10n.toml --l10n-base=$(L10NBASEDIR) "
-                "--target=$(topobjdir)/merge-dir)",
+                "--config=$(topsrcdir)/locales/l10n.toml --l10n-base=$(L10NBASEDIR) "
+                "--target=$(topobjdir)/locales/merge-dir)",
                 "\t@$(TOUCH) $@",
-                "de.stage.stamp: de.merge.stamp $(DEPTH)/l10n-manifest.json",
+                "locales/de.stage.stamp: locales/de.merge.stamp "
+                "$(DEPTH)/l10n-manifest.json",
                 "\t$(call py_action,l10n_stage de,--locale=de "
                 "--manifest=$(DEPTH)/l10n-manifest.json "
-                "--merge-tree=$(topobjdir)/merge-dir/de "
+                "--merge-tree=$(topobjdir)/locales/merge-dir/de "
                 "--dest=$(DIST)/xpi-stage/locale-de "
                 "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) "
-                "--dep-file=$(MDDEPDIR)/de.stage.stamp.pp --dep-target=de.stage.stamp)",
+                "--dep-file=locales/$(MDDEPDIR)/de.stage.stamp.pp "
+                "--dep-target=locales/de.stage.stamp)",
                 "\t@$(TOUCH) $@",
-                "merge-de: de.merge.stamp",
-                "l10n-de: de.stage.stamp",
-                "chrome-de: de.merge.stamp",
+                "merge-de: locales/de.merge.stamp",
+                "l10n-de: locales/de.stage.stamp",
+                "chrome-de: locales/de.merge.stamp",
                 "\t$(call py_action,l10n_stage de,--locale=de "
                 "--manifest=$(DEPTH)/l10n-manifest.json "
-                "--merge-tree=$(topobjdir)/merge-dir/de --dest=$(DIST)/bin "
+                "--merge-tree=$(topobjdir)/locales/merge-dir/de --dest=$(DIST)/bin "
                 "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
-                "langpack-de: de.stage.stamp",
+                "langpack-de: locales/de.stage.stamp",
                 "\t$(call py_action,package_langpack de,--locale=de "
                 "--xpi-stage=$(DIST)/xpi-stage/locale-de "
-                "--metadata=$(topobjdir)/merge-dir/de/langpack-metadata.ftl "
+                "--metadata=$(topobjdir)/locales/merge-dir/de/locales/"
+                "langpack-metadata.ftl "
                 "--app-version=$(MOZ_APP_VERSION) "
                 "--max-app-ver=$(MOZ_APP_MAXVERSION) "
                 "--app-name='$(MOZ_APP_DISPLAYNAME)' --l10n-basedir='$(L10NBASEDIR)' "
                 "--include=chrome --include=localization --include=browser)",
-                "repackage-zip-de: de.stage.stamp",
+                "repackage-zip-de: locales/de.stage.stamp",
                 "\t$(call py_action,l10n_repackage de,--locale=de "
                 "--mach=$(topsrcdir)/mach --l10n-stage='$(ABS_DIST)/l10n-stage/de' "
                 "--xpi-stage='$(ABS_DIST)/xpi-stage/locale-de' "
                 "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
                 "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
                 "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
-                "--real-locale-mergedir='$(topobjdir)/merge-dir/de' "
-                "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
-                "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
-                "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
+                "--real-locale-mergedir='$(topobjdir)/locales/merge-dir/de' "
                 "$(if $(MOZ_PACKAGER_MINIFY),--minify) $(MOZ_PACKAGE_EXTRA_ARGS))",
                 "installers-de: langpack-de repackage-zip-de",
-                ".PHONY: de.l10n-listing merge-de l10n-de chrome-de langpack-de "
-                "repackage-zip-de installers-de",
-                "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/de.merge.stamp.pp "
-                "$(MDDEPDIR)/de.stage.stamp.pp",
+                ".PHONY: locales/de.l10n-listing merge-de l10n-de chrome-de "
+                "langpack-de repackage-zip-de installers-de",
+                "EXTRA_MDDEPEND_FILES += locales/$(MDDEPDIR)/de.merge.stamp.pp "
+                "locales/$(MDDEPDIR)/de.stage.stamp.pp",
             ],
         )
 
@@ -425,43 +426,50 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(
             [l for l in lines if not l.startswith("\t")],
             [
-                "de.l10n-listing:",
-                "de.l10n-listing.txt: de.l10n-listing ;",
-                "de.merge.stamp: de.l10n-listing.txt",
-                "de.stage.stamp: de.merge.stamp $(DEPTH)/l10n-manifest.json",
-                "merge-de: de.merge.stamp",
-                "l10n-de: de.stage.stamp",
-                "chrome-de: de.merge.stamp",
-                ".PHONY: de.l10n-listing merge-de l10n-de chrome-de",
-                "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/de.merge.stamp.pp "
-                "$(MDDEPDIR)/de.stage.stamp.pp",
+                "locales/de.l10n-listing:",
+                "locales/de.l10n-listing.txt: locales/de.l10n-listing ;",
+                "locales/de.merge.stamp: locales/de.l10n-listing.txt",
+                "locales/de.stage.stamp: locales/de.merge.stamp "
+                "$(DEPTH)/l10n-manifest.json",
+                "merge-de: locales/de.merge.stamp",
+                "l10n-de: locales/de.stage.stamp",
+                "chrome-de: locales/de.merge.stamp",
+                ".PHONY: locales/de.l10n-listing merge-de l10n-de chrome-de",
+                "EXTRA_MDDEPEND_FILES += locales/$(MDDEPDIR)/de.merge.stamp.pp "
+                "locales/$(MDDEPDIR)/de.stage.stamp.pp",
             ],
         )
 
     def test_locale_repacks_windows(self):
-        env = self._get_environment("locale-repacks", substs={"OS_ARCH": "WINNT"})
+        env = self._get_environment(
+            "locale-repacks",
+            substs={
+                "OS_ARCH": "WINNT",
+                "MAKENSISU": "makensis",
+                "MOZ_BUILD_APP": "browser",
+            },
+        )
         env = self._consume("locale-repacks", RecursiveMakeBackend, env=env)
         lines = self._locale_repack_lines(env)
 
         self.assertEqual(
             [l for l in lines if "installer" in l],
             [
+                "repackage-zip-de: locales/de.stage.stamp "
+                "browser/installer/windows/nsis-stage.stamp",
                 "\t$(call py_action,l10n_repackage de,--locale=de "
                 "--mach=$(topsrcdir)/mach --l10n-stage='$(ABS_DIST)/l10n-stage/de' "
                 "--xpi-stage='$(ABS_DIST)/xpi-stage/locale-de' "
                 "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
                 "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
                 "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
-                "--real-locale-mergedir='$(topobjdir)/merge-dir/de' "
-                "$(addprefix --extra-l10n=,$(MOZ_PKG_EXTRAL10N)) "
-                "$(if $(filter omni,$(MOZ_PACKAGER_FORMAT)),"
-                "$(addprefix --non-resource=,$(NON_OMNIJAR_FILES))) "
+                "--real-locale-mergedir='$(topobjdir)/locales/merge-dir/de' "
                 "$(if $(MOZ_PACKAGER_MINIFY),--minify) $(MOZ_PACKAGE_EXTRA_ARGS))",
                 "package-win32-installer-de: repackage-zip-de",
                 "\t$(call py_action,l10n_installer de,--locale=de)",
                 "installers-de: langpack-de repackage-zip-de package-win32-installer-de",
-                ".PHONY: de.l10n-listing merge-de l10n-de chrome-de langpack-de "
-                "repackage-zip-de package-win32-installer-de installers-de",
+                ".PHONY: locales/de.l10n-listing merge-de l10n-de chrome-de "
+                "langpack-de repackage-zip-de package-win32-installer-de installers-de",
             ],
         )
 
