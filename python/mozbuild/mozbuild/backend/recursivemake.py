@@ -1089,6 +1089,7 @@ class RecursiveMakeBackend(MakeBackend):
         substs = {**self.environment.substs, "MOZ_UI_LOCALE": "$(AB_CD)"}
         targets = (
             "package-tests",
+            "buildsymbols",
             "uploadsymbols",
             "package-generated-sources",
             "check",
@@ -1099,6 +1100,13 @@ class RecursiveMakeBackend(MakeBackend):
             root_deps_mk.create_rule([target]).add_commands([
                 f"$(call py_action,{module.rpartition('.')[2]},{' '.join(args)})"
             ])
+        root_deps_mk.add_statement(
+            "ifndef MOZ_AUTOMATION\n"
+            "ifneq (,$(MOZ_CRASHREPORTER)$(MOZ_ENABLE_FULL_SYMBOLS))\n"
+            "buildsymbols: recurse_syms\n"
+            "endif\n"
+            "endif"
+        )
 
         root_mk.add_statement("include root-deps.mk")
 
