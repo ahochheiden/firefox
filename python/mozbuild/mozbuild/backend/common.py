@@ -156,8 +156,10 @@ class LocaleRepackDescription(NamedTuple):
 
     ``config`` is relative to the top source directory and every other path to
     the object directory. ``listing`` and the stamps mark the three steps that
-    scan, merge and stage the locale. ``xpi_stage`` holds the staged locale.
-    ``packaging`` names the packaging steps of this build, in order.
+    scan, merge and stage the locale. ``merge_tree`` holds the merged sources,
+    ``xpi_stage`` the staged locale and ``l10n_stage`` the repackaged
+    application. ``packaging`` names the packaging steps of this build, in
+    order.
     """
 
     locale: str
@@ -165,7 +167,11 @@ class LocaleRepackDescription(NamedTuple):
     listing: str
     merge_stamp: str
     stage_stamp: str
+    merge_tree: str
     xpi_stage: str
+    l10n_stage: str
+    langpack_metadata: str
+    langpack_includes: tuple
     packaging: tuple
 
 
@@ -173,6 +179,7 @@ def locale_repack_description(obj):
     """The ``LocaleRepackDescription`` of the ``LocaleRepack`` ``obj``."""
     substs = obj.config.substs
     locale = obj.locale
+    merge_tree = mozpath.join(obj.relobjdir, "merge-dir", locale)
     packaging = ()
     if substs.get("MOZ_WIDGET_TOOLKIT") != "android":
         packaging = ("langpack", "repackage-zip")
@@ -184,7 +191,17 @@ def locale_repack_description(obj):
         listing=mozpath.join(obj.relobjdir, f"{locale}.l10n-listing"),
         merge_stamp=mozpath.join(obj.relobjdir, f"{locale}.merge.stamp"),
         stage_stamp=mozpath.join(obj.relobjdir, f"{locale}.stage.stamp"),
+        merge_tree=merge_tree,
         xpi_stage=f"dist/xpi-stage/locale-{locale}",
+        l10n_stage=f"dist/l10n-stage/{locale}",
+        langpack_metadata=mozpath.join(
+            merge_tree, obj.relsrcdir.replace("/locales", ""), "langpack-metadata.ftl"
+        ),
+        langpack_includes=(
+            "chrome",
+            "localization",
+            *substs.get("MOZ_PKG_LANGPACK_SUBDIRS", []),
+        ),
         packaging=packaging,
     )
 
