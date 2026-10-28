@@ -4,8 +4,10 @@
 
 """Compose Cargo commands and environments for Rust build edges."""
 
+import os
 from dataclasses import asdict, dataclass, fields
 
+from mozfile import json
 from mozshellutil import quote as shell_quote
 from mozshellutil import split as shell_split
 
@@ -307,6 +309,37 @@ def load_cargo_spec(data):
         data["topsrcdir"],
         data["topobjdir"],
     )
+
+
+def _manifest_key(path):
+    return os.path.normcase(os.path.normpath(path))
+
+
+def built_packages(metadata, topobjdir):
+    with open(os.path.join(topobjdir, CARGO_SPECS_INDEX), encoding="utf-8") as fh:
+        specs = json.load(fh)["specs"]
+    manifests = set()
+    for spec in specs:
+        with open(os.path.join(topobjdir, spec), encoding="utf-8") as fh:
+            command = load_cargo_spec(json.load(fh))[0]
+        if command.kind != "test":
+            manifests.add(_manifest_key(command.manifest_path))
+
+    nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
+    built = {
+        p["id"]
+        for p in metadata["packages"]
+        if p["id"] in nodes and _manifest_key(p["manifest_path"]) in manifests
+    }
+    todo = list(built)
+    while todo:
+        for dep in nodes[todo.pop()]["deps"]:
+            if all(kind["kind"] == "dev" for kind in dep["dep_kinds"]):
+                continue
+            if dep["pkg"] not in built:
+                built.add(dep["pkg"])
+                todo.append(dep["pkg"])
+    return built
 
 
 def _matches(flag, pattern):

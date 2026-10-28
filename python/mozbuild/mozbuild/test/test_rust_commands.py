@@ -3,6 +3,8 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 import json
+import os
+import tempfile
 import unittest
 
 import mozunit
@@ -14,6 +16,7 @@ from mozbuild.rust_commands import (
     CargoConfig,
     CargoInvocation,
     applies_library_lto,
+    built_packages,
     cargo_spec,
     clippy_cargo_args,
     compose_cargo_build_edge_argv,
@@ -901,6 +904,50 @@ class TestComposeEnv(unittest.TestCase):
         env = _env(_cmd(), {}, {"PATH": "/usr/bin"})
         self.assertNotIn("COREAUDIO_SDK_PATH", env)
         self.assertNotIn("IPHONEOS_SDK_DIR", env)
+
+
+class TestBuiltPackages(unittest.TestCase):
+    def test_built_packages(self):
+        with tempfile.TemporaryDirectory() as topobjdir:
+            specs = {
+                "app/.cargo-program-spec.json": _cmd(
+                    kind="program", manifest_path="/src/app/Cargo.toml"
+                ),
+                "tests/.cargo-tests-spec.json": _cmd(
+                    kind="test", manifest_path="/src/tests/Cargo.toml"
+                ),
+            }
+            for path, command in specs.items():
+                os.makedirs(os.path.join(topobjdir, os.path.dirname(path)))
+                with open(os.path.join(topobjdir, path), "w") as fh:
+                    json.dump(cargo_spec(command, {}, "/src", topobjdir), fh)
+            with open(os.path.join(topobjdir, "cargo-specs.json"), "w") as fh:
+                json.dump({"specs": sorted(specs)}, fh)
+
+            deps = {
+                "app": {"lib": [None, "dev"], "dev-only": ["dev"]},
+                "tests": {"test-only": [None]},
+            }
+            names = ("app", "lib", "dev-only", "tests", "test-only", "unbuilt")
+            metadata = {
+                "packages": [
+                    {"id": name, "manifest_path": f"/src/{name}/Cargo.toml"}
+                    for name in names
+                ],
+                "resolve": {
+                    "nodes": [
+                        {
+                            "id": name,
+                            "deps": [
+                                {"pkg": dep, "dep_kinds": [{"kind": k} for k in kinds]}
+                                for dep, kinds in deps.get(name, {}).items()
+                            ],
+                        }
+                        for name in names
+                    ]
+                },
+            }
+            self.assertEqual(built_packages(metadata, topobjdir), {"app", "lib"})
 
 
 class TestClippyCargoArgs(unittest.TestCase):

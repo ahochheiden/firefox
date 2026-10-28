@@ -1,0 +1,13 @@
+---
+command: cargo-metadata
+requires_export: true
+cargo_build_flags:
+  - "--format-version"
+  - "1"
+  - "--frozen"
+  - "--manifest-path"
+  - "{manifest}"
+  - "--filter-platform"
+  - "{arch}"
+  - "--features"
+  - "{features},mozilla-central-workspace-hack"

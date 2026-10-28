@@ -9,9 +9,10 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass, field
 
 import mozpack.path as mozpath
+from mozbuild.base import MozbuildObject
+from mozbuild.rust_commands import built_packages
 from mozlint import result
 from mozlint.pathutils import expand_exclusions
 
@@ -89,7 +90,7 @@ def handle_clippy_msg(config, line, log, base_path, files, lint_results):
         return
 
 
-def check_clippy_ran(completed_proc, crate_name, log):
+def check_clippy_ran(completed_proc, log):
     """Raise if clippy failed to execute (e.g. build environment not set up).
 
     Judged from the output rather than the exit code, which `mach cargo`
@@ -110,14 +111,12 @@ def check_clippy_ran(completed_proc, crate_name, log):
     if not has_cargo_json:
         output = completed_proc.stderr.strip() or completed_proc.stdout.strip()
         log.error(
-            "clippy failed to execute for crate '%s' (exit code %d):\n%s",
-            crate_name,
+            "clippy failed to execute (exit code %d):\n%s",
             completed_proc.returncode,
             output,
         )
         raise RuntimeError(
-            f"Failed to run clippy on '{crate_name}' "
-            f"(exit code {completed_proc.returncode}). "
+            f"Failed to run clippy (exit code {completed_proc.returncode}). "
             "Ensure the build environment is set up correctly."
         )
 
@@ -134,115 +133,87 @@ def build_succeeded(completed_proc):
     return False
 
 
-def group_paths(paths, config, root):
-    """
-    Groups input paths based on the crate we need to check
+def cargo_metadata(log, root):
+    completed_proc = subprocess.run(
+        [sys.executable, root + "/mach", "--log-no-times", "cargo", "metadata"],
+        check=False,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    for line in completed_proc.stdout.splitlines():
+        if line.startswith("{"):
+            return json.loads(line)
+    log.error(completed_proc.stdout + completed_proc.stderr)
+    raise RuntimeError("Failed to read the cargo metadata.")
 
-    returns: List of (crate_name, paths) tuples
-    """
-    gkrust_path_group = PathGroup("gkrust", root)
-    non_gkrust_path_groups = []
-    non_gkrust_crates = config.get("non_gkrust_crates", {})
-    for crate_name, crate_root in non_gkrust_crates.items():
-        non_gkrust_path_groups.append(
-            PathGroup(crate_name, os.path.join(root, crate_root))
-        )
 
-    for path in paths:
-        path_group = gkrust_path_group
-        for candidate in non_gkrust_path_groups:
-            if path.startswith(candidate.crate_root):
-                path_group = candidate
+def _path_key(path):
+    return os.path.normcase(os.path.normpath(path))
+
+
+def selected_packages(files, metadata, built):
+    by_directory = {
+        os.path.dirname(_path_key(p["manifest_path"])): p
+        for p in metadata["packages"]
+        if p["id"] in built
+    }
+    selected = set()
+    for f in files:
+        directory = os.path.dirname(_path_key(f))
+        while directory not in by_directory:
+            parent = os.path.dirname(directory)
+            if parent == directory:
                 break
-        path_group.paths.append(path)
-    return [p for p in [gkrust_path_group] + non_gkrust_path_groups if p.paths]
+            directory = parent
+        if directory in by_directory:
+            selected.add(by_directory[directory]["name"])
+    if selected:
+        root = metadata["resolve"]["root"]
+        selected.add(next(p["name"] for p in metadata["packages"] if p["id"] == root))
+    return sorted(selected)
 
 
-@dataclass
-class PathGroup:
-    """
-    Tracks paths to lint based on the Rust crate we're running clippy on.
-    """
-
-    crate_name: str
-    crate_root: str
-    paths: list[str] = field(default_factory=list)
-
-
-def lint(paths, config, log, root, fix=None, **_lintargs):
+def lint(paths, config, log, root, fix=None, **lintargs):
     lint_results = {
         "results": [],
         "fixed": 0,
     }
 
-    errors = []
-    for path_group in group_paths(paths, config, root):
-        try:
-            if path_group.crate_name == "gkrust":
-                lint_gkrust(path_group, config, log, fix, root, lint_results)
-            else:
-                lint_crate(path_group, config, log, fix, root, lint_results)
-        except RuntimeError as e:
-            errors.append(str(e))
+    files = sorted(mozpath.normsep(p) for p in expand_exclusions(paths, config, root))
+    if not files:
+        return lint_results
+    metadata = cargo_metadata(log, root)
+    topobjdir = (
+        lintargs.get("topobjdir") or MozbuildObject.from_environment(cwd=root).topobjdir
+    )
+    built = built_packages(metadata, topobjdir)
+    packages = selected_packages(files, metadata, built)
+    if not packages:
+        return lint_results
+    if not fix:
+        included = expand_exclusions(
+            [mozpath.join(root, path) for path in config["include"]], config, root
+        )
+        packages = selected_packages(included, metadata, built)
 
-    if errors:
-        raise RuntimeError("\n".join(errors))
-
+    cargo_args = ["clippy", "--"]
+    for package in packages:
+        cargo_args.extend(["-p", package])
+    if fix:
+        cargo_args.extend([*CLIPPY_FIX_ARGS, "--allow-dirty"])
+    # --keep-going lets cargo check independent crates even after one fails,
+    # so a single broken crate doesn't hide warnings in everything downstream.
+    cargo_args.extend(["--bins", "--no-deps", "--keep-going", "--message-format=json"])
+    run_clippy(cargo_args, files, config, log, fix, root, lint_results)
     return lint_results
 
 
-def lint_gkrust(path_group, config, log, fix, root, lint_results):
-    """
-    Lint the gkrust crate.
-
-    This crate contains a lot of dependencies and many of them are legacy code at this point.
-    Use a conservative approach to linting:
-      * Filter out log messages that don't belong to the specified paths
-      * Support the `--fix` flag with path filtering to apply changes only to specified paths.
-    """
-    paths = sorted(
-        mozpath.normsep(p) for p in expand_exclusions(path_group.paths, config, root)
-    )
-    # can be extended in build/cargo/cargo-clippy.yaml
-    cargo_args = ["clippy"]
-    if fix:
-        cargo_args.extend(CLIPPY_FIX_ARGS)
-    # --keep-going lets cargo check independent crates even after one fails,
-    # so a single broken crate doesn't hide warnings in everything downstream.
-    cargo_args.extend(["--", "--keep-going", "--message-format=json"])
-    run_clippy(cargo_args, "gkrust", paths, config, log, fix, root, lint_results)
-
-
-def lint_crate(path_group, config, log, fix, root, lint_results):
-    """
-    Lint workspace crates other than gkrust.
-
-    These are newer and more self-contained, so we can use a more aggressive approach to linting:
-      * Print out all clippy errors for the crate.
-      * Support the `--fix` flag to automatically apply fixes.
-    """
-    # mach's own options (-p, --message-format-json) must precede the cargo
-    # subcommand. mach's clippy wrapper lints every crate it compiles, so
-    # --no-deps keeps the results to the requested crate.
-    cargo_args = [
-        "--message-format-json",
-        "-p",
-        path_group.crate_name,
-        "clippy",
-        "--no-deps",
-    ]
-    if fix:
-        cargo_args.extend([*CLIPPY_FIX_ARGS, "--allow-dirty"])
-    run_clippy(
-        cargo_args, path_group.crate_name, None, config, log, fix, root, lint_results
-    )
-
-
-def run_clippy(cargo_args, crate_name, paths, config, log, fix, root, lint_results):
+def run_clippy(cargo_args, paths, config, log, fix, root, lint_results):
     """
     Run `./mach cargo` with the given arguments and collect clippy's messages.
 
-    `paths` restricts the reported messages to those files; None keeps all of them.
+    `paths` restricts the reported messages to those files.
     """
     # Crates depend on things from the mach environment (objdir, vendored
     # sources), so we need to run `./mach cargo` instead of `cargo` directly.
@@ -265,7 +236,7 @@ def run_clippy(cargo_args, crate_name, paths, config, log, fix, root, lint_resul
         text=True,
         env=env,
     )
-    check_clippy_ran(completed_proc, crate_name, log)
+    check_clippy_ran(completed_proc, log)
     for l in completed_proc.stdout.splitlines():
         handle_clippy_msg(config, l, log, root, paths, lint_results)
 

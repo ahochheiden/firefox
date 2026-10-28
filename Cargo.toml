@@ -99,7 +99,6 @@ exclude = [
   "xpcom/rust/gkrust_utils",
   "toolkit/components/protobuf/scripts",
   "toolkit/crashreporter/minidump-analyzer",
-  "tools/lint/test/files/clippy",
   "tools/fuzzing/rust",
   "dom/base/rust",
   "dom/origin-trials/ffi",

@@ -743,7 +743,9 @@ clippy:
             - '**/Cargo.toml'
             - 'tools/lint/clippy.yml'
             - 'build/cargo/cargo-clippy.yaml'
+            - 'build/cargo/cargo-metadata.yaml'
             - 'build/moz.configure/rust.configure'
+            - 'python/mozbuild/mozbuild/backend/common.py'
             - 'python/mozbuild/mozbuild/mach_commands.py'
             - 'python/mozbuild/mozbuild/rust_commands.py'
     fetches:

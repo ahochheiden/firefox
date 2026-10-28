@@ -112,15 +112,6 @@ clippy:
         - xpcom/rust/gtest/bench-collections/
         - xpcom/rust/malloc_size_of_derive/
         - xpcom/rust/xpcom/xpcom_macros/
-    non_gkrust_crates:
-        # Crates to run clippy on that aren't part of the gkrust crate
-        # (`toolkit/library/rust/`). These have the form of
-        # [crate-name]: [crate-dir]
-        #
-        # They are checked with `mach cargo -p [crate-name] clippy`, so they
-        # must be members of the top-level Cargo workspace.
-        # Make sure to include the crate dir in `includes` as well.
-        uniffi-bindgen-gecko-js: toolkit/components/uniffi-bindgen-gecko-js/
     exclude:
         # Many are failing for the same reasons:
         # https://bugzilla.mozilla.org/show_bug.cgi?id=1606073
@@ -156,7 +147,6 @@ clippy:
         - xpcom/rust/moz_task/
         - xpcom/rust/gkrust_utils/
         - dom/media/webrtc/transport/mdns_service/
-        - tools/lint/test/files/clippy/
         - servo/ports/geckolib/
         - toolkit/components/bitsdownload/bits_client/
         - toolkit/components/bitsdownload/bits_client/bits/
@@ -206,6 +196,7 @@ clippy:
     support-files:
         - 'tools/lint/clippy/**'
         - 'build/cargo/cargo-clippy.yaml'
+        - 'build/cargo/cargo-metadata.yaml'
     # the version of cargo-clippy is:
     # clippy 0.1.92 (ded5c06cf2 2025-12-08)
     # we use the date instead to facilitate the check

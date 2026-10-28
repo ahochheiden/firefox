@@ -2,142 +2,137 @@ from unittest import mock
 
 import mozunit
 import pytest
+from mozlint.result import ResultSummary
 
 LINTER = "clippy"
-fixed = 0
 
 BUILD_FINISHED_OK = 'Compiling foo\n{"reason":"build-finished","success":true}\n'
 BUILD_FINISHED_FAILED = '{"reason":"build-finished","success":false}\n'
 
 
-def test_good(lint, config, paths):
-    results = lint(paths("test1/good.rs"))
-    print(results)
-    assert len(results) == 0
+def _lint_crate(tmpdir, stdout, config=None, files=None, fix=False):
+    import os
 
-
-def test_basic(lint, config, paths):
-    # Test basic linting functionality
-    # Note: These tests may not produce clippy results if cargo/clippy aren't available
-    # in the test environment, but they verify the code path works without crashes
-    results = lint(paths("test1/bad.rs"))
-    print(results)
-    # Verify the linting process completes and returns expected structure
-    assert isinstance(results, list)
-    # If clippy is available and detects issues, check the structure
-    if len(results) > 0:
-        # bad.rs contains a swap pattern that clippy should detect
-        assert "bad.rs" in results[0].path
-        assert results[0].level in ["warning", "error"]
-
-
-def test_multiple_files(lint, config, paths):
-    # Test linting multiple files in a directory
-    results = lint(paths("test1/"))
-    print(results)
-    # Should lint both good.rs and bad.rs files
-    assert isinstance(results, list)
-    # If results are found, they should only be from bad files (not good.rs)
-    if len(results) > 0:
-        for result in results:
-            assert "good.rs" not in result.path, "Good file should not have lint issues"
-
-
-def test_non_gkrust_crate(lint, config, paths):
-    # Test the non-gkrust crate path (test2 directory)
-    results = lint(paths("test2/"))
-    print(results)
-    # Verify the linting process handles non-gkrust crates
-    assert isinstance(results, list)
-    # If clippy runs and finds issues, verify structure
-    if len(results) > 0:
-        assert results[0].level in ["warning", "error"]
-        assert "test2" in results[0].path
-
-
-def test_fix_gkrust(lint, paths, create_temp_file):
-    """Test --fix option for gkrust crate files"""
-    # Create a temporary Rust file with fixable clippy issues
-    contents = """fn main() {
-    let mut x = 5;
-    x = 6;
-    println!("{}", x);
-}
-"""
-    path = create_temp_file(contents, "fixable.rs")
-
-    # Run clippy without fix first to see baseline
-    results_before = lint([path], fix=False)
-
-    # Run clippy with fix=True
-    results_after = lint([path], fix=True)
-
-    # Verify that the linting process completed
-    assert isinstance(results_before, list)
-    assert isinstance(results_after, list)
-
-    # The fixed counter should be non-negative and track attempts
-    assert fixed >= 0
-
-
-def test_fix_non_gkrust(lint, paths, create_temp_file):
-    """Test --fix option for non-gkrust crate files"""
-    # Create a temporary Rust file with common fixable clippy patterns
-    contents = """fn main() {
-    let mut unused_var = 5;
-    unused_var = 6;
-    let x = vec![1, 2, 3];
-    for i in 0..x.len() {
-        println!("{}", x[i]);
-    }
-}
-"""
-    path = create_temp_file(contents, "non_gkrust_fixable.rs")
-
-    # Reset the fixed counter
-    fixed_before = fixed
-
-    # Run clippy with fix=True
-    results = lint([path], fix=True)
-
-    # Verify that the linting process completed
-    assert isinstance(results, list)
-
-    # Check that the fixed counter is properly tracked
-    # The counter should be >= what it was before (may increment if fixes applied)
-    assert fixed >= fixed_before
-
-
-def test_gkrust_invocation_keeps_going_and_demotes_dwarnings(tmpdir):
-    """The gkrust path inherits MOZ_RUST_DEFAULT_FLAGS and therefore
-    `-Dwarnings`, which would promote any clippy warning to a hard error and
-    stop cargo at the first offending crate. Make sure mozlint demotes that
-    back to warn level via extra_rustflags and asks cargo to --keep-going so
-    a single failing crate cannot hide warnings in everything downstream.
-    """
     import clippy
 
+    root = str(tmpdir)
     captured = {}
 
     def fake_run(args, **kwargs):
         captured["args"] = args
         captured["env"] = kwargs.get("env") or {}
-        return mock.Mock(returncode=0, stdout=BUILD_FINISHED_OK, stderr="")
+        return mock.Mock(returncode=0, stdout=stdout, stderr="")
 
-    config = {"warn": ["needless_return", "items_after_statements"], "deny": []}
-    pg = clippy.PathGroup("gkrust", str(tmpdir))
-
+    metadata = {
+        "packages": [
+            {
+                "id": name,
+                "name": name,
+                "manifest_path": os.path.join(root, name, "Cargo.toml"),
+            }
+            for name in ("crate", "other", "root")
+        ],
+        "resolve": {"nodes": [], "root": "root"},
+    }
+    included = [os.path.join(root, name, "lib.rs") for name in ("crate", "other")]
     with mock.patch.object(
         clippy.subprocess, "run", side_effect=fake_run
-    ), mock.patch.object(clippy, "expand_exclusions", return_value=[]):
-        clippy.lint_gkrust(
-            pg,
-            config,
+    ), mock.patch.object(
+        clippy,
+        "expand_exclusions",
+        side_effect=lambda paths, *_: (
+            (files or included[:1]) if paths == [root] else included
+        ),
+    ), mock.patch.object(
+        clippy, "cargo_metadata", return_value=metadata
+    ), mock.patch.object(
+        clippy, "built_packages", return_value={"crate", "other"}
+    ), mock.patch.object(ResultSummary, "root", root):
+        results = clippy.lint(
+            [root],
+            {"name": "clippy", "include": ["crate"], **(config or {})},
             mock.MagicMock(),
-            False,
-            str(tmpdir),
-            {"results": [], "fixed": 0},
+            root,
+            fix=fix,
+            topobjdir=os.path.join(root, "obj"),
         )
+    return results, captured
+
+
+def test_invocation_selects_packages(tmpdir):
+    _, captured = _lint_crate(tmpdir, BUILD_FINISHED_OK)
+
+    assert captured["args"][4:] == [
+        "clippy",
+        "--",
+        "-p",
+        "crate",
+        "-p",
+        "other",
+        "-p",
+        "root",
+        "--bins",
+        "--no-deps",
+        "--keep-going",
+        "--message-format=json",
+    ]
+
+
+def test_invocation_fix_selects_linted_packages(tmpdir):
+    _, captured = _lint_crate(tmpdir, BUILD_FINISHED_OK, fix=True)
+
+    assert captured["args"][4:] == [
+        "clippy",
+        "--",
+        "-p",
+        "crate",
+        "-p",
+        "root",
+        "--fix",
+        "--allow-no-vcs",
+        "--allow-dirty",
+        "--bins",
+        "--no-deps",
+        "--keep-going",
+        "--message-format=json",
+    ]
+
+
+def test_invocation_skips_unbuilt_paths(tmpdir):
+    import os
+
+    _, captured = _lint_crate(
+        tmpdir,
+        BUILD_FINISHED_OK,
+        files=[os.path.join(str(tmpdir), "unbuilt", "lib.rs")],
+    )
+
+    assert captured == {}
+
+
+def test_cargo_metadata(tmpdir):
+    import clippy
+
+    def run_with(stdout):
+        with mock.patch.object(
+            clippy.subprocess, "run", return_value=mock.Mock(stdout=stdout, stderr="")
+        ):
+            return clippy.cargo_metadata(mock.MagicMock(), str(tmpdir))
+
+    assert run_with('Compiling foo\n{"packages": []}\n') == {"packages": []}
+    with pytest.raises(RuntimeError, match="Failed to read the cargo metadata"):
+        run_with("error: no such command\n")
+
+
+def test_invocation_keeps_going_and_demotes_dwarnings(tmpdir):
+    """The clippy invocation inherits MOZ_RUST_DEFAULT_FLAGS and therefore
+    `-Dwarnings`, which would promote any clippy warning to a hard error and
+    stop cargo at the first offending crate. Make sure mozlint demotes that
+    back to warn level via extra_rustflags and asks cargo to --keep-going so
+    a single failing crate cannot hide warnings in everything downstream.
+    """
+    config = {"warn": ["needless_return", "items_after_statements"], "deny": []}
+    _, captured = _lint_crate(tmpdir, BUILD_FINISHED_OK, config=config)
 
     assert "--keep-going" in captured["args"], (
         "expected cargo to run with --keep-going so one failing crate doesn't "
@@ -219,14 +214,12 @@ def test_check_clippy_ran_judges_by_output_not_exit_code():
     with pytest.raises(RuntimeError):
         clippy.check_clippy_ran(
             mock.Mock(returncode=0, stdout="", stderr="error: no such command"),
-            "gkrust",
             log,
         )
     log.error.assert_called_once()
 
     clippy.check_clippy_ran(
         mock.Mock(returncode=101, stdout=BUILD_FINISHED_FAILED, stderr=""),
-        "gkrust",
         mock.MagicMock(),
     )
 
@@ -243,8 +236,9 @@ def test_fixed_counter_uses_build_finished_message(tmpdir):
             "run",
             return_value=mock.Mock(returncode=0, stdout=stdout, stderr=""),
         ):
-            clippy.lint_crate(
-                clippy.PathGroup("some-crate", str(tmpdir)),
+            clippy.run_clippy(
+                ["clippy"],
+                None,
                 {},
                 mock.MagicMock(),
                 True,
@@ -257,11 +251,10 @@ def test_fixed_counter_uses_build_finished_message(tmpdir):
     assert run_with(BUILD_FINISHED_FAILED) == 0
 
 
-def test_gkrust_matches_paths_across_separators(tmpdir):
+def test_matches_paths_across_separators(tmpdir):
     import json
     import os
 
-    import clippy
     import mozpack.path as mozpath
 
     root = str(tmpdir)
@@ -284,29 +277,69 @@ def test_gkrust_matches_paths_across_separators(tmpdir):
             "rendered": "warning: unneeded `return` statement",
         },
     }
-    results = {"results": [], "fixed": 0}
-
-    with mock.patch.object(
-        clippy.subprocess,
-        "run",
-        return_value=mock.Mock(
-            returncode=0, stdout=json.dumps(message) + "\n", stderr=""
-        ),
-    ), mock.patch.object(
-        clippy,
-        "expand_exclusions",
-        return_value=[mozpath.normsep(os.path.join(root, "crate")) + os.sep + "lib.rs"],
-    ):
-        clippy.lint_gkrust(
-            clippy.PathGroup("gkrust", root),
-            {"name": "clippy"},
-            mock.MagicMock(),
-            False,
-            root,
-            results,
-        )
+    results, _ = _lint_crate(
+        tmpdir,
+        json.dumps(message) + "\n" + BUILD_FINISHED_OK,
+        files=[mozpath.normsep(os.path.join(root, "crate")) + os.sep + "lib.rs"],
+    )
 
     assert [r.lineno for r in results["results"]] == [1]
+
+
+def _metadata(root, packages, root_package):
+    import os
+
+    return {
+        "packages": [
+            {
+                "id": name,
+                "name": name,
+                "manifest_path": os.path.join(root, *path.split("/"), "Cargo.toml"),
+            }
+            for name, path in packages.items()
+        ],
+        "resolve": {"root": root_package},
+    }
+
+
+def test_selected_packages(tmpdir):
+    import os
+
+    import clippy
+
+    root = str(tmpdir)
+    metadata = _metadata(
+        root,
+        {"outer": "outer", "inner": "outer/inner", "other": "other"},
+        "other",
+    )
+    files = [
+        os.path.join(root, "outer", "src", "lib.rs"),
+        os.path.join(root, "outer", "inner", "src", "lib.rs"),
+        os.path.join(root, "unbuilt", "lib.rs"),
+    ]
+
+    assert clippy.selected_packages(files, metadata, {"outer", "inner", "other"}) == [
+        "inner",
+        "other",
+        "outer",
+    ]
+
+
+def test_selected_packages_empty(tmpdir):
+    import os
+
+    import clippy
+
+    root = str(tmpdir)
+    metadata = _metadata(root, {"unbuilt": "unbuilt"}, "unbuilt")
+
+    assert (
+        clippy.selected_packages(
+            [os.path.join(root, "unbuilt", "lib.rs")], metadata, set()
+        )
+        == []
+    )
 
 
 if __name__ == "__main__":
