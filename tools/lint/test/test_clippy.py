@@ -245,27 +245,6 @@ def test_driver_flags_default_when_lists_absent():
     assert clippy.get_clippy_driver_flags({}) == []
 
 
-def test_check_clippy_ran_judges_by_output_not_exit_code():
-    """`mach cargo clippy` exits 0 even when cargo fails, and a crate with
-    lint errors makes cargo exit non-zero even though clippy ran fine. Only
-    the absence of any cargo JSON output means clippy never executed."""
-    import clippy
-
-    log = mock.MagicMock()
-
-    with pytest.raises(RuntimeError):
-        clippy.check_clippy_ran(
-            mock.Mock(returncode=0, stdout="", stderr="error: no such command"),
-            log,
-        )
-    log.error.assert_called_once()
-
-    clippy.check_clippy_ran(
-        mock.Mock(returncode=101, stdout=BUILD_FINISHED_FAILED, stderr=""),
-        mock.MagicMock(),
-    )
-
-
 def test_fixed_counter_uses_build_finished_message(tmpdir):
     """The --fix bookkeeping reads cargo's build-finished message rather than
     the exit code mach swallows."""
@@ -291,7 +270,62 @@ def test_fixed_counter_uses_build_finished_message(tmpdir):
         return results["fixed"]
 
     assert run_with(BUILD_FINISHED_OK) == 1
-    assert run_with(BUILD_FINISHED_FAILED) == 0
+    with pytest.raises(RuntimeError, match="cargo failed to build the selected"):
+        run_with(BUILD_FINISHED_FAILED)
+
+
+def _logged_build_failure(tmpdir, stdout, stderr):
+    import clippy
+
+    log = mock.MagicMock()
+    with mock.patch.object(
+        clippy.subprocess,
+        "run",
+        return_value=mock.Mock(returncode=101, stdout=stdout, stderr=stderr),
+    ):
+        with pytest.raises(RuntimeError):
+            clippy.run_clippy(
+                ["clippy"],
+                None,
+                {},
+                log,
+                False,
+                str(tmpdir),
+                str(tmpdir),
+                {"results": [], "fixed": 0},
+            )
+    return [c.args[0] for c in log.error.call_args_list]
+
+
+def test_build_failure_logs_the_errors(tmpdir):
+    import json
+
+    error = {
+        "reason": "compiler-message",
+        "target": {"src_path": "/vendor/lib.rs"},
+        "message": {
+            "level": "error",
+            "code": {"code": "E0602"},
+            "spans": [],
+            "message": "unknown lint",
+            "rendered": "error[E0602]: unknown lint",
+        },
+    }
+
+    assert _logged_build_failure(
+        tmpdir,
+        json.dumps(error) + "\n" + BUILD_FINISHED_FAILED,
+        "warning: unused\nerror: could not compile `vendor`\n",
+    ) == [
+        "error: could not compile `vendor`",
+        "error[E0602]: unknown lint",
+    ]
+
+
+def test_build_failure_logs_the_output(tmpdir):
+    assert _logged_build_failure(tmpdir, "clippy-driver was not found\n", "") == [
+        "clippy-driver was not found"
+    ]
 
 
 def _warning(root, file_name, line, label_file=None):

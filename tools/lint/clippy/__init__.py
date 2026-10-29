@@ -112,37 +112,6 @@ def handle_clippy_msg(config, line, log, base_path, files, lint_results):
         return
 
 
-def check_clippy_ran(completed_proc, log):
-    """Raise if clippy failed to execute (e.g. build environment not set up).
-
-    Judged from the output rather than the exit code, which `mach cargo`
-    swallows: once cargo has run with --message-format=json it always prints
-    at least a build-finished message.
-    """
-
-    def is_valid_json(line):
-        try:
-            json.loads(line)
-            return True
-        except json.JSONDecodeError:
-            return False
-
-    has_cargo_json = any(
-        is_valid_json(line) for line in completed_proc.stdout.splitlines()
-    )
-    if not has_cargo_json:
-        output = completed_proc.stderr.strip() or completed_proc.stdout.strip()
-        log.error(
-            "clippy failed to execute (exit code %d):\n%s",
-            completed_proc.returncode,
-            output,
-        )
-        raise RuntimeError(
-            f"Failed to run clippy (exit code {completed_proc.returncode}). "
-            "Ensure the build environment is set up correctly."
-        )
-
-
 def build_succeeded(completed_proc):
     """Whether cargo reported a successful build in its JSON output."""
     for line in completed_proc.stdout.splitlines():
@@ -153,6 +122,22 @@ def build_succeeded(completed_proc):
         if msg.get("reason") == "build-finished":
             return bool(msg.get("success"))
     return False
+
+
+def build_errors(completed_proc):
+    errors = [l for l in completed_proc.stderr.splitlines() if l.startswith("error")]
+    output = [completed_proc.stderr]
+    for line in completed_proc.stdout.splitlines():
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            output.append(line)
+            continue
+        if msg.get("reason") == "compiler-message" and (
+            msg["message"]["level"] == "error"
+        ):
+            errors.append(msg["message"]["rendered"])
+    return errors or ["\n".join(output).strip()]
 
 
 def cargo_metadata(log, root):
@@ -225,7 +210,7 @@ def lint(paths, config, log, root, fix=None, **lintargs):
     if fix:
         cargo_args.extend([*CLIPPY_FIX_ARGS, "--allow-dirty"])
     # --keep-going lets cargo check independent crates even after one fails,
-    # so a single broken crate doesn't hide warnings in everything downstream.
+    # so one run reports every crate that fails to build.
     cargo_args.extend(["--bins", "--no-deps", "--keep-going", "--message-format=json"])
     run_clippy(
         cargo_args,
@@ -273,7 +258,6 @@ def run_clippy(cargo_args, paths, config, log, fix, root, workspace_root, lint_r
         text=True,
         env=env,
     )
-    check_clippy_ran(completed_proc, log)
     for l in completed_proc.stdout.splitlines():
         handle_clippy_msg(config, l, log, workspace_root, paths, lint_results)
     unique = {
@@ -282,5 +266,12 @@ def run_clippy(cargo_args, paths, config, log, fix, root, workspace_root, lint_r
     }
     lint_results["results"] = list(unique.values())
 
-    if fix and build_succeeded(completed_proc):
+    if not build_succeeded(completed_proc):
+        for error in build_errors(completed_proc):
+            log.error(error)
+        raise RuntimeError(
+            "cargo failed to build the selected crates, so clippy did not check "
+            "every crate. The build errors are logged above."
+        )
+    if fix:
         lint_results["fixed"] += 1
