@@ -363,6 +363,7 @@ def _run_cargo_command(
     from mozbuild.rust_commands import (
         CARGO_SPEC_FILES,
         CargoInvocation,
+        clippy_cargo_args,
         compose_env,
         compose_mach_cargo_argv,
         load_cargo_spec,
@@ -399,6 +400,27 @@ def _run_cargo_command(
     build_flags_override = tuple(_substituted(cargo_build_flags or (), subst))
     extra_flags = tuple(_substituted(cargo_extra_flags or (), subst))
 
+    cargo_subcommand = cargo_command
+    clippy_args = None
+    trailing_args = ()
+    if cargo_command == "clippy":
+        extra_cli_flags, driver_args = clippy_cargo_args(extra_cli_flags)
+        if {"--fix", "--explain", "--help", "--version", "-V", "-h"} & set(
+            extra_cli_flags
+        ):
+            if driver_args:
+                trailing_args = ("--", *driver_args)
+        elif not substs.get("CLIPPY_DRIVER"):
+            print(
+                "clippy-driver was not found next to rustc. Install the clippy "
+                "component, for example with `rustup component add clippy`, then "
+                "run `./mach configure`."
+            )
+            return 1
+        else:
+            cargo_subcommand = "check"
+            clippy_args = driver_args
+
     invocation = CargoInvocation.from_environ(os.environ)
     invocation = replace(
         invocation,
@@ -423,16 +445,21 @@ def _run_cargo_command(
     if configured_path := command_context.substs.get("PATH"):
         env["PATH"] = configured_path
     env.update(compiler_cache_env(command_context.substs))
+    if clippy_args is not None:
+        env["RUSTC_WRAPPER"] = substs.get("CLIPPY_DRIVER")
+        env["CLIPPY_ARGS"] = "__CLIPPY_HACKERY__".join(clippy_args)
+        env["RUSTFLAGS"] = f"{env['RUSTFLAGS']} --cfg=mach_clippy"
     argv = compose_mach_cargo_argv(
         command,
         substs,
         invocation,
-        cargo_command,
+        cargo_subcommand,
         build_flags_override=build_flags_override,
         extra_cli_flags=extra_cli_flags,
         jobs=jobs,
         auto_args=not package_args,
     )
+    argv = [*argv, *trailing_args]
 
     if verbose:
         print(shell_quote(*argv))
@@ -440,7 +467,7 @@ def _run_cargo_command(
     rc = subprocess.run(
         argv, env=env, cwd=command.working_directory, check=False
     ).returncode
-    if rc == 101:
+    if rc == 101 and clippy_args is None:
         print(
             f"If cargo-{cargo_command} is not installed, install it using: "
             f"cargo install cargo-{cargo_command}"

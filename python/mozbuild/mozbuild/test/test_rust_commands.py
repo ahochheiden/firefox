@@ -15,6 +15,7 @@ from mozbuild.rust_commands import (
     CargoInvocation,
     applies_library_lto,
     cargo_spec,
+    clippy_cargo_args,
     compose_cargo_build_edge_argv,
     compose_env,
     compose_mach_cargo_argv,
@@ -693,15 +694,16 @@ class TestComposeEnv(unittest.TestCase):
         env = _env(_cmd(), {}, {"RUSTC_WRAPPER": "/inherited/sccache"})
         self.assertEqual(env["RUSTC_WRAPPER"], "/inherited/sccache")
 
-    def test_clippy_replaces_the_rustc_wrapper(self):
-        substs = {
-            "MOZ_RUSTC_WRAPPER": "/usr/bin/sccache",
-            "MOZ_CARGO_CLIPPY_WRAPPER": "/src/build/cargo-clippy-wrapper",
-        }
-        env = _env(_cmd(), substs, subcommand="clippy")
-        self.assertEqual(env["RUSTC_WRAPPER"], "/src/build/cargo-clippy-wrapper")
-        env = _env(_cmd(), substs, {"RUSTC_WRAPPER": "/inherited"}, subcommand="clippy")
-        self.assertEqual(env["RUSTC_WRAPPER"], "/src/build/cargo-clippy-wrapper")
+    def test_clippy_drops_the_rustc_wrapper(self):
+        substs = {"MOZ_RUSTC_WRAPPER": "/usr/bin/sccache"}
+        env = _env(
+            _cmd(),
+            substs,
+            {"RUSTC_WRAPPER": "/inherited", "RUSTC_WORKSPACE_WRAPPER": "/inherited"},
+            subcommand="clippy",
+        )
+        self.assertNotIn("RUSTC_WRAPPER", env)
+        self.assertNotIn("RUSTC_WORKSPACE_WRAPPER", env)
         env = _env(_cmd(), substs, subcommand="check")
         self.assertEqual(env["RUSTC_WRAPPER"], "/usr/bin/sccache")
 
@@ -899,6 +901,20 @@ class TestComposeEnv(unittest.TestCase):
         env = _env(_cmd(), {}, {"PATH": "/usr/bin"})
         self.assertNotIn("COREAUDIO_SDK_PATH", env)
         self.assertNotIn("IPHONEOS_SDK_DIR", env)
+
+
+class TestClippyCargoArgs(unittest.TestCase):
+    def test_clippy_cargo_args_cargo_only(self):
+        self.assertEqual(
+            clippy_cargo_args(["--keep-going", "--message-format=json"]),
+            (("--keep-going", "--message-format=json"), []),
+        )
+
+    def test_clippy_cargo_args_driver_args(self):
+        self.assertEqual(
+            clippy_cargo_args(["-p", "c", "--no-deps", "--", "-W", "clippy::all"]),
+            (("-p", "c"), ["--no-deps", "-W", "clippy::all"]),
+        )
 
 
 class TestComposeMachCargo(unittest.TestCase):

@@ -25,7 +25,11 @@ def _spec(config=None, **overrides):
     }
     edge.update(overrides)
     return {
-        "config": {"CARGO": "cargo", "RUST_TARGET": "x86_64-unknown-linux-gnu"}
+        "config": {
+            "CARGO": "cargo",
+            "CLIPPY_DRIVER": "clippy-driver",
+            "RUST_TARGET": "x86_64-unknown-linux-gnu",
+        }
         if config is None
         else config,
         "edge": edge,
@@ -69,6 +73,7 @@ class TestRunCargoCommand(unittest.TestCase):
         composed_argv=None,
         environ=None,
         live_substs=None,
+        composed_env=None,
     ):
         from mozbuild.mach_commands import _run_cargo_command
 
@@ -117,7 +122,7 @@ class TestRunCargoCommand(unittest.TestCase):
             seen["substs"] = substs
             seen["topsrcdir"] = topsrcdir
             seen["topobjdir"] = topobjdir
-            return {"COMPOSED_ENV": "1"}
+            return dict(composed_env or {"COMPOSED_ENV": "1"})
 
         def fake_run(argv, env=None, cwd=None, check=None):
             seen["run_argv"] = argv
@@ -171,6 +176,7 @@ class TestRunCargoCommand(unittest.TestCase):
             kind="program",
             cargo_command="clippy",
             spec_overrides={"names": ["geckodriver"]},
+            composed_env={"RUSTFLAGS": "-Cflag"},
         )
         self.assertEqual(rc, 0)
         self.assertEqual(seen["command"].kind, "program")
@@ -201,10 +207,84 @@ class TestRunCargoCommand(unittest.TestCase):
 
     def test_missing_plugin_suggestion(self):
         with mock.patch("builtins.print") as printed:
-            rc, _ = self._run(cargo_command="clippy", returncode=101)
+            rc, _ = self._run(
+                cargo_command="clippy", subcommand_args=["--fix"], returncode=101
+            )
         self.assertEqual(rc, 101)
         joined = " ".join(str(c.args[0]) for c in printed.call_args_list if c.args)
         self.assertIn("cargo install cargo-clippy", joined)
+
+    def test_no_plugin_suggestion_without_the_plugin(self):
+        with mock.patch("builtins.print") as printed:
+            rc, _ = self._run(
+                cargo_command="clippy",
+                returncode=101,
+                composed_env={"RUSTFLAGS": "-Cflag"},
+            )
+        self.assertEqual(rc, 101)
+        joined = " ".join(str(c.args[0]) for c in printed.call_args_list if c.args)
+        self.assertNotIn("cargo install cargo-clippy", joined)
+
+    def test_clippy_runs_cargo_check(self):
+        rc, seen = self._run(
+            cargo_command="clippy",
+            subcommand_args=[
+                "--no-deps",
+                "--target-dir",
+                "d",
+                "--",
+                "-W",
+                "clippy::all",
+            ],
+            composed_env={"RUSTFLAGS": "-Cflag"},
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen["subcommand"], "check")
+        self.assertEqual(seen["extra_cli_flags"], ("--target-dir", "d"))
+        self.assertEqual(seen["run_argv"], ["cargo", "check"])
+        self.assertEqual(
+            seen["run_env"],
+            {
+                "RUSTFLAGS": "-Cflag --cfg=mach_clippy",
+                "RUSTC_WRAPPER": "clippy-driver",
+                "CLIPPY_ARGS": (
+                    "--no-deps__CLIPPY_HACKERY__-W__CLIPPY_HACKERY__clippy::all"
+                ),
+            },
+        )
+
+    def test_clippy_fix_runs_cargo_clippy(self):
+        _, seen = self._run(
+            cargo_command="clippy",
+            subcommand_args=["--fix", "--no-deps", "--", "-W", "clippy::all"],
+        )
+        self.assertEqual(seen["subcommand"], "clippy")
+        self.assertEqual(seen["extra_cli_flags"], ("--fix",))
+        self.assertEqual(
+            seen["run_argv"],
+            ["cargo", "clippy", "--", "--no-deps", "-W", "clippy::all"],
+        )
+        self.assertEqual(seen["run_env"], {"COMPOSED_ENV": "1"})
+
+    def test_clippy_explain_runs_cargo_clippy(self):
+        _, seen = self._run(
+            cargo_command="clippy", subcommand_args=["--explain", "needless_return"]
+        )
+        self.assertEqual(seen["subcommand"], "clippy")
+        self.assertEqual(seen["extra_cli_flags"], ("--explain", "needless_return"))
+
+    def test_clippy_help_runs_cargo_clippy(self):
+        _, seen = self._run(cargo_command="clippy", subcommand_args=["--help"])
+        self.assertEqual(seen["subcommand"], "clippy")
+        self.assertEqual(seen["extra_cli_flags"], ("--help",))
+
+    def test_clippy_without_clippy_driver(self):
+        with mock.patch("builtins.print") as printed:
+            rc, seen = self._run(cargo_command="clippy", spec_config={"CARGO": "cargo"})
+        self.assertEqual(rc, 1)
+        self.assertNotIn("run_argv", seen)
+        joined = " ".join(str(c.args[0]) for c in printed.call_args_list if c.args)
+        self.assertIn("clippy-driver was not found", joined)
 
     def test_subcommand_args_substituted(self):
         _, seen = self._run(subcommand_args=["--", "{crate}", "{arch}"])
@@ -235,7 +315,10 @@ class TestRunCargoCommand(unittest.TestCase):
 
     def test_target_substitution_stays_one_argument(self):
         _, seen = self._run(
-            kind="host-program", subcommand_args=["{target}"], cargo_command="clippy"
+            kind="host-program",
+            subcommand_args=["{target}"],
+            cargo_command="clippy",
+            composed_env={"RUSTFLAGS": "-Cflag"},
         )
         self.assertEqual(seen["extra_cli_flags"], ("--bin=gkrust",))
 

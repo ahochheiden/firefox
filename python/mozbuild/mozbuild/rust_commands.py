@@ -59,6 +59,7 @@ CARGO_CONFIG_KEYS = {
     "CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_TRIM_PATHS": _as_str,
     "CARGO_PROFILE_RELEASE_OPT_LEVEL": _as_str,
     "CC_KNOWN_WRAPPER_CUSTOM": _as_str,
+    "CLIPPY_DRIVER": _as_str,
     "DLL_PREFIX": _as_str,
     "DLL_SUFFIX": _as_str,
     "GLEAN_PARSER_VENV": _as_str,
@@ -70,7 +71,6 @@ CARGO_CONFIG_KEYS = {
     "MOZ_CARGO_CC_ENV_SUFFIX": _as_str,
     "MOZ_CARGO_CFLAGS_BASE": _as_list,
     "MOZ_CARGO_CFLAGS_FILTER": _as_list,
-    "MOZ_CARGO_CLIPPY_WRAPPER": _as_str,
     "MOZ_CARGO_CXX": _as_list,
     "MOZ_CARGO_CXXFLAGS_BASE": _as_list,
     "MOZ_CARGO_CXXFLAGS_FILTER": _as_list,
@@ -557,7 +557,8 @@ def compose_env(
     if rustc_wrapper := substs.get("MOZ_RUSTC_WRAPPER"):
         env["RUSTC_WRAPPER"] = rustc_wrapper
     if subcommand == "clippy":
-        env["RUSTC_WRAPPER"] = substs.get("MOZ_CARGO_CLIPPY_WRAPPER")
+        env.pop("RUSTC_WRAPPER", None)
+        env.pop("RUSTC_WORKSPACE_WRAPPER", None)
 
     env["CARGO_TARGET_DIR"] = topobjdir
     if ltoable is None:
@@ -707,6 +708,18 @@ def compose_cargo_build_edge_argv(
         argv.extend(_rustc_flags(cmd, substs, invocation))
 
     return argv
+
+
+def clippy_cargo_args(args):
+    args = list(args)
+    clippy_args = []
+    if "--" in args:
+        separator = args.index("--")
+        args, clippy_args = args[:separator], args[separator + 1 :]
+    if "--no-deps" in args:
+        args.remove("--no-deps")
+        clippy_args.insert(0, "--no-deps")
+    return tuple(args), clippy_args
 
 
 def compose_mach_cargo_argv(

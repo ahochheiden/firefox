@@ -600,6 +600,21 @@ rustdoc = check_prog(
     allow_missing=True,
 )
 
+
+@depends_if(rustc)
+@imports(_from="os.path", _import="dirname")
+def rustc_directory(rustc):
+    return [dirname(rustc)]
+
+
+check_prog(
+    "CLIPPY_DRIVER",
+    ["clippy-driver"],
+    what="clippy-driver",
+    paths=rustc_directory,
+    allow_missing=True,
+)
+
 option(
     env="RUSTDOCFLAGS",
     nargs=1,
@@ -1349,7 +1364,6 @@ def cargo_wrapper(name):
 
 set_config("MOZ_CARGO_LINKER", cargo_wrapper("cargo-linker"))
 set_config("MOZ_CARGO_HOST_LINKER", cargo_wrapper("cargo-host-linker"))
-set_config("MOZ_CARGO_CLIPPY_WRAPPER", cargo_wrapper("cargo-clippy-wrapper"))
 
 
 @template
