@@ -257,5 +257,57 @@ def test_fixed_counter_uses_build_finished_message(tmpdir):
     assert run_with(BUILD_FINISHED_FAILED) == 0
 
 
+def test_gkrust_matches_paths_across_separators(tmpdir):
+    import json
+    import os
+
+    import clippy
+    import mozpack.path as mozpath
+
+    root = str(tmpdir)
+    src_path = os.path.join(root, "crate", "lib.rs")
+    message = {
+        "reason": "compiler-message",
+        "target": {"src_path": src_path},
+        "message": {
+            "level": "warning",
+            "code": {"code": "clippy::needless_return"},
+            "spans": [
+                {
+                    "file_name": "crate/lib.rs",
+                    "line_start": 1,
+                    "line_end": 1,
+                    "column_start": 1,
+                }
+            ],
+            "message": "unneeded `return` statement",
+            "rendered": "warning: unneeded `return` statement",
+        },
+    }
+    results = {"results": [], "fixed": 0}
+
+    with mock.patch.object(
+        clippy.subprocess,
+        "run",
+        return_value=mock.Mock(
+            returncode=0, stdout=json.dumps(message) + "\n", stderr=""
+        ),
+    ), mock.patch.object(
+        clippy,
+        "expand_exclusions",
+        return_value=[mozpath.normsep(os.path.join(root, "crate")) + os.sep + "lib.rs"],
+    ):
+        clippy.lint_gkrust(
+            clippy.PathGroup("gkrust", root),
+            {"name": "clippy"},
+            mock.MagicMock(),
+            False,
+            root,
+            results,
+        )
+
+    assert [r.lineno for r in results["results"]] == [1]
+
+
 if __name__ == "__main__":
     mozunit.main()

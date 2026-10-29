@@ -11,6 +11,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 
+import mozpack.path as mozpath
 from mozlint import result
 from mozlint.pathutils import expand_exclusions
 
@@ -65,7 +66,7 @@ def handle_clippy_msg(config, line, log, base_path, files, lint_results):
                     return
 
                 l = detail["spans"][0]
-                if files and not in_sorted_list(files, p):
+                if files and not in_sorted_list(files, mozpath.normsep(p)):
                     return
                 p = os.path.join(base_path, l["file_name"])
                 line = l["line_start"]
@@ -199,8 +200,9 @@ def lint_gkrust(path_group, config, log, fix, root, lint_results):
       * Filter out log messages that don't belong to the specified paths
       * Support the `--fix` flag with path filtering to apply changes only to specified paths.
     """
-    paths = list(expand_exclusions(path_group.paths, config, root))
-    paths.sort()
+    paths = sorted(
+        mozpath.normsep(p) for p in expand_exclusions(path_group.paths, config, root)
+    )
     # can be extended in build/cargo/cargo-clippy.yaml
     cargo_args = ["clippy"]
     if fix:
