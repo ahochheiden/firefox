@@ -743,6 +743,9 @@ clippy:
             - '**/Cargo.toml'
             - 'tools/lint/clippy.yml'
             - 'build/cargo/cargo-clippy.yaml'
+            - 'build/moz.configure/rust.configure'
+            - 'python/mozbuild/mozbuild/mach_commands.py'
+            - 'python/mozbuild/mozbuild/rust_commands.py'
     fetches:
         toolchain:
             - linux64-clang
