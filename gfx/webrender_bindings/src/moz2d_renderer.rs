@@ -43,7 +43,7 @@ use std::iter::FromIterator;
 #[cfg(target_os = "windows")]
 use std::os::raw::c_char;
 #[cfg(target_os = "windows")]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "windows")]
 use winapi::um::errhandlingapi::GetLastError;
 
@@ -96,14 +96,14 @@ pub struct Moz2dBlobImageHandler {
 /// FIXME: kill this with fire and/or do a super robust security audit
 unsafe fn convert_from_bytes<T: Copy>(slice: &[u8]) -> T {
     assert!(mem::size_of::<T>() <= slice.len());
-    ptr::read_unaligned(slice.as_ptr() as *const T)
+    ptr::read_unaligned(slice.as_ptr().cast::<T>())
 }
 
 /// Transmute a value into some bytes.
 fn convert_to_bytes<T>(x: &T) -> &[u8] {
     unsafe {
         let ip: *const T = x;
-        let bp: *const u8 = ip as *const _;
+        let bp: *const u8 = ip.cast();
         ::std::slice::from_raw_parts(bp, mem::size_of::<T>())
     }
 }
@@ -118,7 +118,7 @@ struct BufReader<'a> {
 
 impl<'a> BufReader<'a> {
     /// Creates a reader over the given input.
-    fn new(buf: &'a [u8]) -> BufReader<'a> {
+    fn new(buf: &'a [u8]) -> Self {
         BufReader { buf, pos: 0 }
     }
 
@@ -178,10 +178,10 @@ impl<'a> BufReader<'a> {
 ///
 /// Design rationale:
 ///  - the index is smaller so we append it to the end of the data array
-///  during construction. This makes it more likely that we'll fit inside
-///  the data Vec
+///    during construction. This makes it more likely that we'll fit inside
+///    the data Vec
 ///  - we use indices/offsets instead of sizes to avoid having to deal with any
-///  arithmetic that might overflow.
+///    arithmetic that might overflow.
 struct BlobReader<'a> {
     /// The buffer of the blob.
     reader: BufReader<'a>,
@@ -205,7 +205,7 @@ struct Entry {
 
 impl<'a> BlobReader<'a> {
     /// Creates a new BlobReader for the given buffer.
-    fn new(buf: &'a [u8]) -> BlobReader<'a> {
+    fn new(buf: &'a [u8]) -> Self {
         // The offset of the index is at the end of the buffer.
         let index_offset_pos = buf.len() - mem::size_of::<usize>();
         assert!(index_offset_pos < buf.len());
@@ -245,8 +245,8 @@ struct BlobWriter {
 
 impl BlobWriter {
     /// Creates an empty BlobWriter.
-    fn new() -> BlobWriter {
-        BlobWriter {
+    fn new() -> Self {
+        Self {
             data: Vec::new(),
             index: Vec::new(),
         }
@@ -290,7 +290,7 @@ struct CacheKey {
 
 impl CacheKey {
     pub fn new(bounds: DeviceIntRect, cache_order: u32) -> Self {
-        CacheKey {
+        Self {
             x1: bounds.min.x,
             y1: bounds.min.y,
             x2: bounds.max.x,
@@ -333,17 +333,13 @@ impl<'a> CachedReader<'a> {
             return None;
         }
 
-        let key_to_delete = match self
+        let (&key_to_delete, _) = self
             .cache
             .range((
                 Included(CacheKey::new(*bounds, 0u32)),
                 Included(CacheKey::new(*bounds, u32::MAX)),
             ))
-            .next()
-        {
-            Some((&key, _)) => key,
-            None => return None,
-        };
+            .next()?;
 
         Some(
             self.cache
@@ -442,7 +438,7 @@ fn merge_blob_images(
             result.new_entry(new.extra_end - new.end, new.bounds, &new_buf[new.begin..new.extra_end]);
         } else {
             let old = old_reader.next_entry_with_bounds(&new.bounds, &dirty_rect);
-            result.new_entry(old.extra_end - old.end, new.bounds, &old_buf[old.begin..old.extra_end])
+            result.new_entry(old.extra_end - old.end, new.bounds, &old_buf[old.begin..old.extra_end]);
         }
     }
 
@@ -506,7 +502,6 @@ struct Moz2dBlobRasterizer {
     workers_low_priority: Arc<ThreadPool>,
     /// Blobs to rasterize.
     blob_commands: HashMap<BlobImageKey, BlobCommand>,
-    ///
     enable_multithreading: bool,
 }
 
@@ -522,7 +517,7 @@ impl AsyncBlobImageRasterizer for Moz2dBlobRasterizer {
         auto_profiler_marker!(
             "BlobRasterization",
             gecko_profiler::gecko_profiler_category!(Graphics),
-            Default::default()
+            gecko_profiler::MarkerOptions::default()
         );
 
         let requests: Vec<Job> = requests
@@ -559,7 +554,7 @@ impl AsyncBlobImageRasterizer for Moz2dBlobRasterizer {
             requests.len() > 4
         };
 
-        let result = if should_parallelize {
+        if should_parallelize {
             // Parallel version synchronously installs a job on the thread pool which will
             // try to do the work in parallel.
             // This thread is blocked until the thread pool is done doing the work.
@@ -573,9 +568,7 @@ impl AsyncBlobImageRasterizer for Moz2dBlobRasterizer {
             }
         } else {
             requests.into_iter().map(rasterize_blob).collect()
-        };
-
-        result
+        }
     }
 }
 
@@ -686,7 +679,7 @@ impl BlobImageHandler for Moz2dBlobImageHandler {
                 ));
                 command.visible_rect = *visible_rect;
             },
-            _ => {
+            hash_map::Entry::Vacant(_) => {
                 panic!("missing image key");
             },
         }
@@ -762,7 +755,7 @@ extern "C" {
 impl Moz2dBlobImageHandler {
     /// Create a new BlobImageHandler with the given thread pool.
     pub fn new(workers: Arc<ThreadPool>, workers_low_priority: Arc<ThreadPool>) -> Self {
-        Moz2dBlobImageHandler {
+        Self {
             blob_commands: HashMap::new(),
             workers,
             workers_low_priority,
@@ -775,7 +768,7 @@ impl Moz2dBlobImageHandler {
     /// Currently just sets up fonts found in the blob.
     fn prepare_request(&self, blob: &[u8], resources: &dyn BlobImageResources) {
         #[cfg(target_os = "windows")]
-        fn maybe_crash_on_no_font_file(font_path: &PathBuf) {
+        fn maybe_crash_on_no_font_file(font_path: &Path) {
             if !mozbuild::config::NIGHTLY_BUILD {
                 return;
             }
@@ -814,7 +807,7 @@ impl Moz2dBlobImageHandler {
         fn process_native_font_handle(key: FontKey, handle: &NativeFontHandle) {
             if let Some(file) = dwrote::FontFile::new_from_path(&handle.path) {
                 if let Ok(face) = file.create_face(handle.index, dwrote::DWRITE_FONT_SIMULATIONS_NONE) {
-                    unsafe { AddNativeFontHandle(key, face.as_ptr() as *mut c_void, 0, 0) };
+                    unsafe { AddNativeFontHandle(key, face.as_ptr().cast::<c_void>(), 0, 0) };
                     return;
                 }
             }
@@ -836,7 +829,7 @@ impl Moz2dBlobImageHandler {
                 .unwrap()
                 .unwrap();
             let face = font.create_font_face();
-            unsafe { AddNativeFontHandle(key, face.as_ptr() as *mut c_void, 0, 0) };
+            unsafe { AddNativeFontHandle(key, face.as_ptr().cast::<c_void>(), 0, 0) };
         }
 
         #[cfg(any(target_os = "macos", target_os = "ios"))]

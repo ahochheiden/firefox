@@ -144,8 +144,8 @@ pub enum WrStackingContextClip {
 impl WrStackingContextClip {
     fn to_webrender(&self, pipeline_id: WrPipelineId) -> Option<ClipChainId> {
         match *self {
-            WrStackingContextClip::None => None,
-            WrStackingContextClip::ClipChain(id) => {
+            Self::None => None,
+            Self::ClipChain(id) => {
                 if id == ROOT_CLIP_CHAIN {
                     None
                 } else {
@@ -184,12 +184,7 @@ pub struct DocumentHandle {
 }
 
 impl DocumentHandle {
-    pub fn new(
-        mut api: RenderApi,
-        hit_tester: Option<Arc<dyn ApiHitTester>>,
-        size: DeviceIntSize,
-        id: u32,
-    ) -> DocumentHandle {
+    pub fn new(mut api: RenderApi, hit_tester: Option<Arc<dyn ApiHitTester>>, size: DeviceIntSize, id: u32) -> Self {
         let doc = api.add_document_with_id(size, id);
         if static_prefs::pref!("gfx.webrender.enforce-embed-policy") {
             let mut txn = Transaction::new();
@@ -204,7 +199,7 @@ impl DocumentHandle {
             None
         };
 
-        DocumentHandle {
+        Self {
             api,
             document_id: doc,
             hit_tester_request,
@@ -283,8 +278,8 @@ impl WrVecU8 {
         unsafe { core::slice::from_raw_parts(self.data, self.length) }
     }
 
-    fn from_vec(mut v: Vec<u8>) -> WrVecU8 {
-        let w = WrVecU8 {
+    fn from_vec(mut v: Vec<u8>) -> Self {
+        let w = Self {
             data: v.as_mut_ptr(),
             length: v.len(),
             capacity: v.capacity(),
@@ -329,7 +324,7 @@ pub struct ByteSlice<'a> {
 }
 
 impl<'a> ByteSlice<'a> {
-    pub fn new(slice: &'a [u8]) -> ByteSlice<'a> {
+    pub fn new(slice: &'a [u8]) -> Self {
         ByteSlice {
             buffer: slice.as_ptr(),
             len: slice.len(),
@@ -350,7 +345,7 @@ pub struct MutByteSlice<'a> {
 }
 
 impl<'a> MutByteSlice<'a> {
-    pub fn new(slice: &'a mut [u8]) -> MutByteSlice<'a> {
+    pub fn new(slice: &'a mut [u8]) -> Self {
         let len = slice.len();
         MutByteSlice {
             buffer: slice.as_mut_ptr(),
@@ -378,7 +373,7 @@ pub struct WrImageDescriptor {
 }
 
 impl<'a> From<&'a WrImageDescriptor> for ImageDescriptor {
-    fn from(desc: &'a WrImageDescriptor) -> ImageDescriptor {
+    fn from(desc: &'a WrImageDescriptor) -> Self {
         let mut flags = ImageDescriptorFlags::empty();
 
         if desc.opacity == OpacityType::Opaque {
@@ -389,7 +384,7 @@ impl<'a> From<&'a WrImageDescriptor> for ImageDescriptor {
             flags |= ImageDescriptorFlags::IS_DRM_SOURCE;
         }
 
-        ImageDescriptor {
+        Self {
             size: DeviceIntSize::new(desc.width, desc.height),
             stride: if desc.stride != 0 { Some(desc.stride) } else { None },
             format: desc.format,
@@ -531,7 +526,7 @@ fn get_proc_address(glcontext_ptr: *mut c_void, name: &str) -> *const c_void {
 
     let symbol_name = CString::new(name).unwrap();
     let symbol = unsafe { get_proc_address_from_glcontext(glcontext_ptr, symbol_name.as_ptr()) };
-    symbol as *const _
+    symbol.cast()
 }
 
 #[repr(C)]
@@ -578,7 +573,7 @@ extern "C" {
 
 impl RenderNotifier for CppNotifier {
     fn clone(&self) -> Box<dyn RenderNotifier> {
-        Box::new(CppNotifier {
+        Box::new(Self {
             window_id: self.window_id,
         })
     }
@@ -620,7 +615,7 @@ impl CrashAnnotator for MozCrashAnnotator {
     }
 
     fn box_clone(&self) -> Box<dyn CrashAnnotator> {
-        Box::new(MozCrashAnnotator)
+        Box::new(Self)
     }
 }
 
@@ -671,8 +666,8 @@ pub extern "C" fn wr_renderer_render(
         },
         Err(errors) => {
             for e in errors {
-                warn!(" Failed to render: {:?}", e);
-                let msg = CString::new(format!("wr_renderer_render: {:?}", e)).unwrap();
+                warn!(" Failed to render: {e:?}");
+                let msg = CString::new(format!("wr_renderer_render: {e:?}")).unwrap();
                 unsafe {
                     gfx_critical_note(msg.as_ptr());
                 }
@@ -798,8 +793,8 @@ pub unsafe extern "C" fn wr_renderer_readback(
 ) {
     assert!(is_in_render_thread());
 
-    let mut slice = make_slice_mut(dst_buffer, buffer_size);
-    renderer.read_pixels_into(FramebufferIntSize::new(width, height).into(), format, &mut slice);
+    let slice = make_slice_mut(dst_buffer, buffer_size);
+    renderer.read_pixels_into(FramebufferIntSize::new(width, height).into(), format, slice);
 }
 
 #[no_mangle]
@@ -836,8 +831,8 @@ pub struct WrPipelineEpoch {
 }
 
 impl<'a> From<(&'a (WrPipelineId, WrDocumentId), &'a WrEpoch)> for WrPipelineEpoch {
-    fn from(tuple: (&(WrPipelineId, WrDocumentId), &WrEpoch)) -> WrPipelineEpoch {
-        WrPipelineEpoch {
+    fn from(tuple: (&(WrPipelineId, WrDocumentId), &WrEpoch)) -> Self {
+        Self {
             pipeline_id: (tuple.0).0,
             document_id: (tuple.0).1,
             epoch: *tuple.1,
@@ -851,9 +846,9 @@ pub struct WrPipelineIdAndEpoch {
     epoch: WrEpoch,
 }
 
-impl<'a> From<(&WrPipelineId, &WrEpoch)> for WrPipelineIdAndEpoch {
-    fn from(tuple: (&WrPipelineId, &WrEpoch)) -> WrPipelineIdAndEpoch {
-        WrPipelineIdAndEpoch {
+impl From<(&WrPipelineId, &WrEpoch)> for WrPipelineIdAndEpoch {
+    fn from(tuple: (&WrPipelineId, &WrEpoch)) -> Self {
+        Self {
             pipeline_id: *tuple.0,
             epoch: *tuple.1,
         }
@@ -866,9 +861,9 @@ pub struct WrRemovedPipeline {
     document_id: WrDocumentId,
 }
 
-impl<'a> From<&'a (WrPipelineId, WrDocumentId)> for WrRemovedPipeline {
-    fn from(tuple: &(WrPipelineId, WrDocumentId)) -> WrRemovedPipeline {
-        WrRemovedPipeline {
+impl From<&(WrPipelineId, WrDocumentId)> for WrRemovedPipeline {
+    fn from(tuple: &(WrPipelineId, WrDocumentId)) -> Self {
+        Self {
             pipeline_id: tuple.0,
             document_id: tuple.1,
         }
@@ -893,7 +888,7 @@ pub struct WrPipelineInfo {
 
 impl WrPipelineInfo {
     fn new(info: &PipelineInfo) -> Self {
-        WrPipelineInfo {
+        Self {
             epochs: info.epochs.iter().map(WrPipelineEpoch::from).collect(),
             removed_pipelines: info.removed_pipelines.iter().map(WrRemovedPipeline::from).collect(),
         }
@@ -964,7 +959,7 @@ pub fn gecko_profiler_event_marker(name: &str) {
     gecko_profiler::add_marker(
         name,
         gecko_profiler_category!(Graphics),
-        Default::default(),
+        gecko_profiler::MarkerOptions::default(),
         Tracing::from_static_str("Webrender"),
     );
 }
@@ -1052,7 +1047,7 @@ struct APZCallbacks {
 
 impl APZCallbacks {
     pub fn new(window_id: WrWindowId) -> Self {
-        APZCallbacks { window_id }
+        Self { window_id }
     }
 }
 
@@ -1107,8 +1102,7 @@ impl SceneBuilderHooks for APZCallbacks {
 
     fn embed_policy_violation(&self, _document_id: DocumentId, embedder: PipelineId, child: PipelineId) {
         let msg = CString::new(format!(
-            "WebRender ignored an iframe of pipeline {:?} in pipeline {:?}",
-            child, embedder
+            "WebRender ignored an iframe of pipeline {child:?} in pipeline {embedder:?}"
         ))
         .unwrap();
         unsafe { gfx_critical_note(msg.as_ptr()) };
@@ -1131,7 +1125,7 @@ struct SamplerCallback {
 
 impl SamplerCallback {
     pub fn new(window_id: WrWindowId) -> Self {
-        SamplerCallback { window_id }
+        Self { window_id }
     }
 }
 
@@ -1148,7 +1142,7 @@ impl AsyncPropertySampler for SamplerCallback {
         let generated_frame_id: *const u64 = match generated_frame_id {
             Some(id) => {
                 generated_frame_id_value = id;
-                &generated_frame_id_value
+                &raw const generated_frame_id_value
             },
             None => ptr::null_mut(),
         };
@@ -1192,13 +1186,13 @@ pub extern "C" fn wr_thread_pool_new(low_priority: bool) -> *mut WrThreadPool {
     let num_threads = num_cpus::get().min(max);
 
     let priority_tag = if low_priority { "LP" } else { "" };
-    let thread_name = move |idx| format!("WRWorker{}#{}", priority_tag, idx);
+    let thread_name = move |idx| format!("WRWorker{priority_tag}#{idx}");
 
     let use_thread_local_arena = static_prefs::pref!("gfx.webrender.worker-thread-local-arena");
     let join_handles = Mutex::new(Vec::new());
 
     let worker = rayon::ThreadPoolBuilder::new()
-        .thread_name(move |idx| thread_name(idx))
+        .thread_name(thread_name)
         .num_threads(num_threads)
         .spawn_handler(|thread| {
             let mut builder = std::thread::Builder::new();
@@ -1338,8 +1332,8 @@ pub unsafe extern "C" fn wr_render_backend_pool_new(
     let pool_fonts = fonts.clone();
     let config = placeholder_frame_builder_config();
 
-    let pool = match RenderBackendPool::new(size, move |idx| PoolMemberSetup {
-        frame_builder_config: config.clone(),
+    let Ok(pool) = RenderBackendPool::new(size, move |idx| PoolMemberSetup {
+        frame_builder_config: config,
         fonts: pool_fonts.clone(),
         support_low_priority_transactions: true,
         size_of_op: Some(size_of_op),
@@ -1347,9 +1341,8 @@ pub unsafe extern "C" fn wr_render_backend_pool_new(
         render_backend_hooks: Some(Box::new(RenderBackendCallbacks)),
         namespace_alloc_by_client: true,
         thread_name_suffix: idx.to_string(),
-    }) {
-        Ok(p) => p,
-        Err(_) => return std::ptr::null_mut(),
+    }) else {
+        return std::ptr::null_mut();
     };
 
     Box::into_raw(Box::new(WrRenderBackendPool(RenderBackendPoolHandle {
@@ -1389,34 +1382,32 @@ pub unsafe extern "C" fn wr_try_load_startup_shaders_from_disk(program_cache: *m
 
 #[no_mangle]
 pub unsafe extern "C" fn remove_program_binary_disk_cache(prof_path: &nsAString) -> bool {
-    match remove_disk_cache(prof_path) {
-        Ok(_) => true,
-        Err(_) => {
-            error!("Failed to remove program binary disk cache");
-            false
-        },
+    if remove_disk_cache(prof_path).is_ok() {
+        true
+    } else {
+        error!("Failed to remove program binary disk cache");
+        false
     }
 }
 
 // This matches IsEnvSet in gfxEnv.h
 fn env_var_to_bool(key: &'static str) -> bool {
-    env::var(key).ok().map_or(false, |v| !v.is_empty())
+    env::var(key).is_ok_and(|v| !v.is_empty())
 }
 
 // Call MakeCurrent before this.
 fn wr_device_new(gl_context: *mut c_void, pc: Option<&mut WrProgramCache>) -> Device {
     assert!(unsafe { is_in_render_thread() });
 
-    let gl;
-    if unsafe { is_glcontext_gles(gl_context) } {
-        gl = unsafe { gl::GlesFns::load_with(|symbol| get_proc_address(gl_context, symbol)) };
+    let gl = if unsafe { is_glcontext_gles(gl_context) } {
+        unsafe { gl::GlesFns::load_with(|symbol| get_proc_address(gl_context, symbol)) }
     } else {
-        gl = unsafe { gl::GlFns::load_with(|symbol| get_proc_address(gl_context, symbol)) };
-    }
+        unsafe { gl::GlFns::load_with(|symbol| get_proc_address(gl_context, symbol)) }
+    };
 
     let version = gl.get_string(gl::VERSION);
 
-    info!("WebRender - OpenGL version new {}", version);
+    info!("WebRender - OpenGL version new {version}");
 
     let upload_method = if unsafe { is_glcontext_angle(gl_context) } {
         UploadMethod::Immediate
@@ -1672,16 +1663,16 @@ impl Compositor for WrCompositor {
 
     fn get_capabilities(&self) -> CompositorCapabilities {
         unsafe {
-            let mut caps: CompositorCapabilities = Default::default();
-            wr_compositor_get_capabilities(self.0, &mut caps);
+            let mut caps = CompositorCapabilities::default();
+            wr_compositor_get_capabilities(self.0, &raw mut caps);
             caps
         }
     }
 
     fn get_window_visibility(&self) -> WindowVisibility {
         unsafe {
-            let mut visibility: WindowVisibility = Default::default();
-            wr_compositor_get_window_visibility(self.0, &mut visibility);
+            let mut visibility = WindowVisibility::default();
+            wr_compositor_get_window_visibility(self.0, &raw mut visibility);
             visibility
         }
     }
@@ -1718,8 +1709,8 @@ impl Compositor for WrCompositor {
 
     fn get_window_properties(&self) -> WindowProperties {
         unsafe {
-            let mut props: WindowProperties = Default::default();
-            wr_compositor_get_window_properties(self.0, &mut props);
+            let mut props = WindowProperties::default();
+            wr_compositor_get_window_properties(self.0, &raw mut props);
             props
         }
     }
@@ -1830,12 +1821,8 @@ pub extern "C" fn wr_glyph_raster_thread_new() -> *mut WrGlyphRasterThread {
     );
 
     match thread {
-        Ok(thread) => {
-            return Box::into_raw(Box::new(WrGlyphRasterThread(thread)));
-        },
-        Err(..) => {
-            return std::ptr::null_mut();
-        },
+        Ok(thread) => Box::into_raw(Box::new(WrGlyphRasterThread(thread))),
+        Err(..) => std::ptr::null_mut(),
     }
 }
 
@@ -1910,7 +1897,7 @@ pub extern "C" fn wr_window_new(
 
     let version = gl.get_string(gl::VERSION);
 
-    info!("WebRender - OpenGL version new {}", version);
+    info!("WebRender - OpenGL version new {version}");
 
     let workers = unsafe { Arc::clone(&(*thread_pool).workers) };
     let workers_low_priority = unsafe {
@@ -1933,7 +1920,7 @@ pub extern "C" fn wr_window_new(
         ShaderPrecacheFlags::empty()
     };
 
-    let cached_programs = program_cache.map(|program_cache| Rc::clone(&program_cache.rc_get()));
+    let cached_programs = program_cache.map(|program_cache| Rc::clone(program_cache.rc_get()));
 
     let color = if cfg!(target_os = "android") {
         // The color is for avoiding black flash before receiving display list.
@@ -1979,11 +1966,7 @@ pub extern "C" fn wr_window_new(
         }
     };
 
-    let enable_dithering = if !software && static_prefs::pref!("gfx.webrender.dithering") {
-        true
-    } else {
-        false
-    };
+    let enable_dithering = !software && static_prefs::pref!("gfx.webrender.dithering");
 
     let enable_yuv_overlay_stability = cfg!(target_os = "windows");
 
@@ -2071,8 +2054,8 @@ pub extern "C" fn wr_window_new(
     let (renderer, sender) = match create_webrender_instance(backend, notifier, opts, shaders.map(|sh| &sh.shaders)) {
         Ok((renderer, sender)) => (renderer, sender),
         Err(e) => {
-            warn!(" Failed to create a Renderer: {:?}", e);
-            let msg = CString::new(format!("wr_window_new: {:?}", e)).unwrap();
+            warn!(" Failed to create a Renderer: {e:?}");
+            let msg = CString::new(format!("wr_window_new: {e:?}")).unwrap();
             unsafe {
                 gfx_critical_note(msg.as_ptr());
             }
@@ -2338,7 +2321,7 @@ fn wr_animation_properties_into_vec<T>(
         );
         let slice = unsafe { make_slice(animation_array, array_count) };
 
-        for element in slice.iter() {
+        for element in slice {
             let prop = PropertyValue {
                 key: PropertyBindingKey::new(element.id),
                 value: element.value,
@@ -2466,7 +2449,7 @@ pub extern "C" fn wr_resource_updates_add_blob_image(
         && ((descriptor.height / adjusted as i32 + 1) as i64 * (descriptor.width / adjusted as i32 + 1) as i64)
             > TILE_COUNT_LIMIT
     {
-        adjusted = adjusted * 2;
+        adjusted *= 2;
     }
 
     txn.add_blob_image(
@@ -2698,7 +2681,7 @@ fn generate_capture_path(moz_revision: *const c_char) -> Option<PathBuf> {
 
     // Use warn! so that it gets emitted to logcat on android as well
     let border = "--------------------------\n";
-    warn!("{} Capturing WR state to: {:?}\n{}", &border, &path, &border);
+    warn!("{} Capturing WR state to: {}\n{}", border, path.display(), border);
 
     let _ = create_dir_all(&path);
     match File::create(path.join("wr.txt")) {
@@ -2706,13 +2689,13 @@ fn generate_capture_path(moz_revision: *const c_char) -> Option<PathBuf> {
             // The Gecko HG revision is available at compile time
             if !moz_revision.is_null() {
                 if let Ok(moz_revision) = unsafe { CStr::from_ptr(moz_revision) }.to_str() {
-                    writeln!(file, "mozilla-central {}", moz_revision).unwrap()
+                    writeln!(file, "mozilla-central {moz_revision}").unwrap();
                 }
             }
             Some(path)
         },
         Err(e) => {
-            warn!("Unable to create path '{:?}' for capture: {:?}", path, e);
+            warn!("Unable to create path '{}' for capture: {e:?}", path.display());
             None
         },
     }
@@ -2737,7 +2720,7 @@ pub extern "C" fn wr_api_start_capture_sequence(dh: &mut DocumentHandle, moz_rev
 #[no_mangle]
 pub extern "C" fn wr_api_stop_capture_sequence(dh: &mut DocumentHandle) {
     let border = "--------------------------\n";
-    warn!("{} Stop capturing WR state\n{}", &border, &border);
+    warn!("{border} Stop capturing WR state\n{border}");
     dh.api.stop_capture_sequence();
 }
 
@@ -2745,8 +2728,10 @@ pub extern "C" fn wr_api_stop_capture_sequence(dh: &mut DocumentHandle) {
 fn read_font_descriptor(bytes: &mut WrVecU8, index: u32) -> NativeFontHandle {
     let wchars: Vec<u16> = bytes
         .as_slice()
-        .chunks_exact(2)
-        .map(|c| u16::from_ne_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_ne_bytes(*c))
         .collect();
     NativeFontHandle {
         path: PathBuf::from(OsString::from_wide(&wchars)),
@@ -2806,13 +2791,12 @@ pub extern "C" fn wr_resource_updates_add_font_instance(
 ) {
     // Deserialize a sequence of FontVariation objects from the raw bytes.
     // Every FontVariation is 8 bytes: one u32 and one f32.
-    // The code below would look better with slice::chunk_arrays:
-    // https://github.com/rust-lang/rust/issues/74985
     let variations: Vec<FontVariation> = variations
         .as_slice()
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|c| {
-            assert_eq!(c.len(), 8);
             let tag = u32::from_ne_bytes([c[0], c[1], c[2], c[3]]);
             let value = f32::from_ne_bytes([c[4], c[5], c[6], c[7]]);
             FontVariation { tag, value }
@@ -2822,8 +2806,8 @@ pub extern "C" fn wr_resource_updates_add_font_instance(
         key,
         font_key,
         glyph_size,
-        unsafe { options.as_ref().cloned() },
-        unsafe { platform_options.as_ref().cloned() },
+        unsafe { options.as_ref().copied() },
+        unsafe { platform_options.as_ref().copied() },
         variations,
     );
 }
@@ -2870,8 +2854,8 @@ pub struct WebRenderFrameBuilder {
 }
 
 impl WebRenderFrameBuilder {
-    pub fn new(root_pipeline_id: WrPipelineId) -> WebRenderFrameBuilder {
-        WebRenderFrameBuilder {
+    pub fn new(root_pipeline_id: WrPipelineId) -> Self {
+        Self {
             root_pipeline_id,
             dl_builder: DisplayListBuilder::new(root_pipeline_id),
         }
@@ -3046,7 +3030,7 @@ pub extern "C" fn wr_dp_push_stacking_context(
     debug_assert!(unsafe { !is_in_render_thread() });
 
     let c_filters = unsafe { make_slice(filters, filter_count) };
-    let mut filters: Vec<FilterOp> = c_filters.iter().copied().collect();
+    let mut filters: Vec<FilterOp> = c_filters.to_vec();
 
     let c_filter_datas = unsafe { make_slice(filter_datas, filter_datas_count) };
     let r_filter_datas: Vec<FilterData> = c_filter_datas
@@ -3077,7 +3061,7 @@ pub extern "C" fn wr_dp_push_stacking_context(
                         // the value for the case where the animation is
                         // in not in-effect (e.g. in the delay phase
                         // with no corresponding fill mode).
-                        opacity_ref.cloned().unwrap_or(1.0),
+                        opacity_ref.copied().unwrap_or(1.0),
                     ),
                     1.0,
                 ));
@@ -3105,7 +3089,7 @@ pub extern "C" fn wr_dp_push_stacking_context(
         &r_filter_datas,
         glyph_raster_space,
         params.flags,
-        unsafe { params.snapshot.as_ref() }.cloned(),
+        unsafe { params.snapshot.as_ref() }.copied(),
     );
 }
 
@@ -3136,7 +3120,7 @@ pub extern "C" fn wr_dp_define_clipchain(
         .map(|clip_id| clip_id.to_webrender(pipeline_id));
 
     let clipchain_id = state.frame_builder.dl_builder.define_clip_chain(parent, clips);
-    assert!(clipchain_id.1 == state.pipeline_id);
+    assert_eq!(clipchain_id.1, state.pipeline_id);
     clipchain_id.0
 }
 
@@ -3152,7 +3136,7 @@ pub extern "C" fn wr_dp_define_image_mask_clip_with_parent_clip_chain(
     debug_assert!(unsafe { is_in_main_thread() });
 
     let c_points = unsafe { make_slice(points, point_count) };
-    let points: Vec<LayoutPoint> = c_points.iter().copied().collect();
+    let points: Vec<LayoutPoint> = c_points.to_vec();
 
     let clip_id = state.frame_builder.dl_builder.define_clip_image_mask(
         space.to_webrender(state.pipeline_id),
@@ -3299,10 +3283,10 @@ pub extern "C" fn wr_dp_define_sticky_frame(
         parent_spatial_id.to_webrender(state.pipeline_id),
         content_rect,
         SideOffsets2D::new(
-            unsafe { top_margin.as_ref() }.cloned(),
-            unsafe { right_margin.as_ref() }.cloned(),
-            unsafe { bottom_margin.as_ref() }.cloned(),
-            unsafe { left_margin.as_ref() }.cloned(),
+            unsafe { top_margin.as_ref() }.copied(),
+            unsafe { right_margin.as_ref() }.copied(),
+            unsafe { bottom_margin.as_ref() }.copied(),
+            unsafe { left_margin.as_ref() }.copied(),
         ),
         vertical_bounds,
         horizontal_bounds,
@@ -3475,7 +3459,7 @@ pub extern "C" fn wr_dp_push_backdrop_filter(
     debug_assert!(unsafe { !is_in_render_thread() });
 
     let c_filters = unsafe { make_slice(filters, filter_count) };
-    let filters: Vec<FilterOp> = c_filters.iter().copied().collect();
+    let filters: Vec<FilterOp> = c_filters.to_vec();
 
     let c_filter_datas = unsafe { make_slice(filter_datas, filter_datas_count) };
     let filter_datas: Vec<FilterData> = c_filter_datas
@@ -3929,8 +3913,8 @@ pub extern "C" fn wr_dp_push_text(
     state
         .frame_builder
         .dl_builder
-        .push_text(&prim_info, bounds, &glyph_slice, font_key, color, unsafe {
-            glyph_options.as_ref().cloned()
+        .push_text(&prim_info, bounds, glyph_slice, font_key, color, unsafe {
+            glyph_options.as_ref().copied()
         });
 }
 
@@ -4447,8 +4431,8 @@ pub extern "C" fn wr_dump_display_list(
     start: *const usize,
     end: *const usize,
 ) -> usize {
-    let start = unsafe { start.as_ref().cloned() };
-    let end = unsafe { end.as_ref().cloned() };
+    let start = unsafe { start.as_ref().copied() };
+    let end = unsafe { end.as_ref().copied() };
     let range = Range { start, end };
     let mut sink = Cursor::new(Vec::new());
     let index = state
@@ -4573,12 +4557,12 @@ pub struct WrClipId {
 }
 
 impl WrClipId {
-    fn to_webrender(&self, pipeline_id: WrPipelineId) -> ClipId {
+    fn to_webrender(self, pipeline_id: WrPipelineId) -> ClipId {
         ClipId(self.id, pipeline_id)
     }
 
     fn from_webrender(clip_id: ClipId) -> Self {
-        WrClipId { id: clip_id.0 }
+        Self { id: clip_id.0 }
     }
 }
 
@@ -4589,12 +4573,12 @@ pub struct WrSpatialId {
 }
 
 impl WrSpatialId {
-    fn to_webrender(&self, pipeline_id: WrPipelineId) -> SpatialId {
+    fn to_webrender(self, pipeline_id: WrPipelineId) -> SpatialId {
         SpatialId::new(self.id, pipeline_id)
     }
 
     fn from_webrender(id: SpatialId) -> Self {
-        WrSpatialId { id: id.0 }
+        Self { id: id.0 }
     }
 }
 
@@ -4614,14 +4598,16 @@ pub extern "C" fn wr_shaders_new(
 
     device.begin_frame();
 
-    let mut options = WebRenderOptions::default();
-    options.enable_dithering = static_prefs::pref!("gfx.webrender.dithering");
+    let options = WebRenderOptions {
+        enable_dithering: static_prefs::pref!("gfx.webrender.dithering"),
+        ..Default::default()
+    };
 
     let mut shaders = match Shaders::new(&mut device, &options) {
         Ok(shaders) => shaders,
         Err(e) => {
-            warn!(" Failed to create a Shaders: {:?}", e);
-            let msg = CString::new(format!("wr_shaders_new: {:?}", e)).unwrap();
+            warn!(" Failed to create a Shaders: {e:?}");
+            let msg = CString::new(format!("wr_shaders_new: {e:?}")).unwrap();
             unsafe {
                 gfx_critical_note(msg.as_ptr());
             }
@@ -4673,8 +4659,8 @@ pub extern "C" fn wr_shaders_resume_warmup(shaders: &mut WrShaders) -> bool {
     {
         Ok(need_another_call) => need_another_call,
         Err(e) => {
-            warn!(" Failed to create a shader during warmup: {:?}", e);
-            let msg = CString::new(format!("wr_shaders_resume_warmup: {:?}", e)).unwrap();
+            warn!(" Failed to create a shader during warmup: {e:?}");
+            let msg = CString::new(format!("wr_shaders_resume_warmup: {e:?}")).unwrap();
             unsafe {
                 gfx_critical_note(msg.as_ptr());
             }

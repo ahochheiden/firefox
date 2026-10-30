@@ -37,7 +37,7 @@ fn deserialize_program_binary(path: &Path) -> Result<Arc<ProgramBinary>, Error> 
     let data = &buf[8 + 4..];
 
     // Check if magic + version are correct.
-    let mv: u32 = bincode::deserialize(&magic).unwrap();
+    let mv: u32 = bincode::deserialize(magic).unwrap();
     if mv != MAGIC_AND_VERSION {
         return Err(Error::new(
             ErrorKind::InvalidData,
@@ -46,21 +46,18 @@ fn deserialize_program_binary(path: &Path) -> Result<Arc<ProgramBinary>, Error> 
     }
 
     // Check if hash is correct
-    let hash: u64 = bincode::deserialize(&hash).unwrap();
-    let hash_data = hash_bytes(&data);
+    let hash: u64 = bincode::deserialize(hash).unwrap();
+    let hash_data = hash_bytes(data);
     if hash != hash_data {
         return Err(Error::new(ErrorKind::InvalidData, "File data is invalid (hash)"));
     }
 
     // Deserialize ProgramBinary
-    let binary = match bincode::deserialize(&data) {
-        Ok(binary) => binary,
-        Err(_) => {
-            return Err(Error::new(
-                ErrorKind::InvalidData,
-                "Failed to deserialize ProgramBinary",
-            ))
-        },
+    let Ok(binary) = bincode::deserialize(data) else {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "Failed to deserialize ProgramBinary",
+        ));
     };
 
     Ok(Arc::new(binary))
@@ -68,12 +65,12 @@ fn deserialize_program_binary(path: &Path) -> Result<Arc<ProgramBinary>, Error> 
 
 #[cfg(target_os = "windows")]
 fn get_cache_path_from_prof_path(prof_path: &nsAString) -> Option<PathBuf> {
+    use std::os::windows::prelude::*;
+
     if prof_path.is_empty() {
         // Empty means that we do not use disk cache.
         return None;
     }
-
-    use std::os::windows::prelude::*;
 
     let prof_path = OsString::from_wide(prof_path.as_ref());
     let mut cache_path = PathBuf::from(&prof_path);
@@ -104,7 +101,7 @@ struct WrProgramBinaryDiskCache {
 }
 
 // Magic number + version. Increment the version when the binary format changes.
-const MAGIC: u32 = 0xB154AD30; // BI-SHADE + version.
+const MAGIC: u32 = 0xB154_AD30; // BI-SHADE + version.
 const VERSION: u32 = 2;
 const MAGIC_AND_VERSION: u32 = MAGIC + VERSION;
 
@@ -122,7 +119,7 @@ fn result_to_void<F: FnOnce() -> Result<(), ()>>(f: F) {
 impl WrProgramBinaryDiskCache {
     #[allow(dead_code)]
     fn new(cache_path: PathBuf, workers: &Arc<ThreadPool>) -> Self {
-        WrProgramBinaryDiskCache {
+        Self {
             cache_path,
             workers: Arc::clone(workers),
             cached_shader_filenames: Vec::new(),
@@ -140,44 +137,45 @@ impl WrProgramBinaryDiskCache {
 
             self.workers.spawn(move || {
                 result_to_void(move || {
-                    info!("Writing shader: {}", file_name);
-
                     use std::time::Instant;
+
+                    info!("Writing shader: {file_name}");
+
                     let start = Instant::now();
 
                     let data: Vec<u8> =
-                        bincode::serialize(&*entry).map_err(|e| error!("shader-cache: Failed to serialize: {}", e))?;
+                        bincode::serialize(&*entry).map_err(|e| error!("shader-cache: Failed to serialize: {e}"))?;
 
                     let mut file =
-                        File::create(&file_path).map_err(|e| error!("shader-cache: Failed to create file: {}", e))?;
+                        File::create(&file_path).map_err(|e| error!("shader-cache: Failed to create file: {e}"))?;
 
                     // Write magic + version.
                     let mv = MAGIC_AND_VERSION;
                     let mv = bincode::serialize(&mv).unwrap();
-                    assert!(mv.len() == 4);
+                    assert_eq!(mv.len(), 4);
                     file.write_all(&mv)
-                        .map_err(|e| error!("shader-cache: Failed to write magic + version: {}", e))?;
+                        .map_err(|e| error!("shader-cache: Failed to write magic + version: {e}"))?;
 
                     // Write hash
                     let hash = hash_bytes(&data);
                     let hash = bincode::serialize(&hash).unwrap();
-                    assert!(hash.len() == 8);
+                    assert_eq!(hash.len(), 8);
                     file.write_all(&hash)
-                        .map_err(|e| error!("shader-cache: Failed to write hash: {}", e))?;
+                        .map_err(|e| error!("shader-cache: Failed to write hash: {e}"))?;
 
                     // Write serialized data
                     file.write_all(&data)
-                        .map_err(|e| error!("shader-cache: Failed to write program binary: {}", e))?;
+                        .map_err(|e| error!("shader-cache: Failed to write program binary: {e}"))?;
 
                     info!("Wrote shader {} in {:?}", file_name, start.elapsed());
                     Ok(())
-                })
+                });
             });
         }
     }
 
     /// Writes the whitelist containing the set of startup shaders to disk.
-    fn set_startup_shaders(&mut self, entries: Vec<Arc<ProgramBinary>>) {
+    fn set_startup_shaders(&mut self, entries: &[Arc<ProgramBinary>]) {
         let whitelist = entries
             .iter()
             .map(|e| e.source_digest().to_string())
@@ -191,9 +189,9 @@ impl WrProgramBinaryDiskCache {
                 info!("Writing startup shader whitelist");
                 File::create(&whitelist_path)
                     .and_then(|mut file| file.write_all(whitelist.as_bytes()))
-                    .map_err(|e| error!("shader-cache: Failed to write startup whitelist: {}", e))?;
+                    .map_err(|e| error!("shader-cache: Failed to write startup whitelist: {e}"))?;
                 Ok(())
-            })
+            });
         });
     }
 
@@ -204,16 +202,16 @@ impl WrProgramBinaryDiskCache {
 
             self.cached_shader_filenames.swap_remove(index);
 
-            info!("Loading shader: {}", filename);
+            info!("Loading shader: {filename}");
 
             match deserialize_program_binary(&path) {
                 Ok(program) => {
                     program_cache.load_program_binary(program);
                 },
                 Err(err) => {
-                    error!("shader-cache: Failed to deserialize program binary: {}", err);
+                    error!("shader-cache: Failed to deserialize program binary: {err}");
                 },
-            };
+            }
         } else {
             info!("shader-cache: Program binary not found in disk cache");
         }
@@ -229,10 +227,10 @@ impl WrProgramBinaryDiskCache {
         let whitelist = match read_to_string(&whitelist_path) {
             Ok(whitelist) => whitelist
                 .split(WHITELIST_SEPARATOR)
-                .map(|s| s.to_string())
+                .map(std::string::ToString::to_string)
                 .collect::<Vec<String>>(),
             Err(err) => {
-                info!("shader-cache: Could not read startup whitelist: {}", err);
+                info!("shader-cache: Could not read startup whitelist: {err}");
                 Vec::new()
             },
         };
@@ -240,10 +238,7 @@ impl WrProgramBinaryDiskCache {
 
         self.cached_shader_filenames = read_dir(&self.cache_path)
             .map_err(|err| {
-                error!(
-                    "shader-cache: Error reading directory whilst loading startup shaders: {}",
-                    err
-                )
+                error!("shader-cache: Error reading directory whilst loading startup shaders: {err}");
             })
             .into_iter()
             .flatten()
@@ -254,10 +249,10 @@ impl WrProgramBinaryDiskCache {
 
         // Load whitelisted program binaries if they exist
         for entry in &whitelist {
-            self.try_load_shader_from_disk(&entry, program_cache);
+            self.try_load_shader_from_disk(entry, program_cache);
 
             let elapsed = start.elapsed();
-            info!("Loaded shader in {:?}", elapsed);
+            info!("Loaded shader in {elapsed:?}");
             let elapsed_ms = (elapsed.as_secs() * 1_000) + elapsed.subsec_millis() as u64;
 
             if elapsed_ms > MAX_LOAD_TIME_MS {
@@ -279,7 +274,7 @@ pub struct WrProgramCacheObserver {
 impl WrProgramCacheObserver {
     #[allow(dead_code)]
     fn new(disk_cache: Rc<RefCell<WrProgramBinaryDiskCache>>) -> Self {
-        WrProgramCacheObserver { disk_cache }
+        Self { disk_cache }
     }
 }
 
@@ -289,7 +284,7 @@ impl ProgramCacheObserver for WrProgramCacheObserver {
     }
 
     fn set_startup_shaders(&self, entries: Vec<Arc<ProgramBinary>>) {
-        self.disk_cache.borrow_mut().set_startup_shaders(entries);
+        self.disk_cache.borrow_mut().set_startup_shaders(&entries);
     }
 
     fn try_load_shader_from_disk(&self, digest: &ProgramSourceDigest, program_cache: &Rc<ProgramCache>) {
@@ -312,7 +307,7 @@ pub struct WrProgramCache {
 impl WrProgramCache {
     pub fn new(prof_path: &nsAString, workers: &Arc<ThreadPool>) -> Self {
         let cache_path = get_cache_path_from_prof_path(prof_path);
-        let use_disk_cache = cache_path.as_ref().map_or(false, |p| create_dir_all(p).is_ok());
+        let use_disk_cache = cache_path.as_ref().is_some_and(|p| create_dir_all(p).is_ok());
         let (disk_cache, program_cache_observer) = if use_disk_cache {
             let cache = Rc::new(RefCell::new(WrProgramBinaryDiskCache::new(
                 cache_path.unwrap(),
@@ -325,7 +320,7 @@ impl WrProgramCache {
         };
         let program_cache = ProgramCache::new(program_cache_observer);
 
-        WrProgramCache {
+        Self {
             program_cache,
             disk_cache,
         }
