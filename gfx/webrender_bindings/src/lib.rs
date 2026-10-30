@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #![allow(unknown_lints, mismatched_lifetime_syntaxes, clippy::wildcard_imports)]
-#![deny(warnings)]
 
 extern crate app_units;
 extern crate bincode;

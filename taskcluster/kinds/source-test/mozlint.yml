@@ -762,6 +762,44 @@ clippy:
             - sysroot-x86_64-linux-gnu
             - sysroot-wasm32-wasi
 
+clippy-wrfix:
+    description: TEMP clippy --fix for webrender_bindings
+    worker-type: b-linux-docker-large-amd
+    treeherder:
+        symbol: rust(wrfix)
+        tier: 2
+    worker:
+        artifacts:
+            - type: file
+              name: public/webrender-fix.diff
+              path: /builds/worker/webrender-fix.diff
+            - type: file
+              name: public/fix-out.txt
+              path: /builds/worker/fix-out.txt
+    run:
+        using: run-task
+        cwd: '{checkout}'
+        use-caches: [checkout, pip, uv]
+        command: >-
+            export PATH="$MOZ_FETCHES_DIR/rustc/bin:$PATH" ;
+            export extra_rustflags="-W warnings -W clippy::all -W clippy::cargo -W clippy::pedantic -W clippy::use_self -W clippy::needless_return -A clippy::cargo_common_metadata -A clippy::multiple_crate_versions -A clippy::missing_errors_doc -A clippy::missing_panics_doc -A clippy::must_use_candidate -A clippy::cast_possible_truncation -A clippy::too_many_lines -A clippy::cast_possible_wrap -A clippy::cast_sign_loss -A clippy::struct_excessive_bools -A clippy::cast_precision_loss -A clippy::cast_lossless -A clippy::ignored_unit_patterns -A clippy::similar_names -A clippy::float_cmp -A clippy::return_self_not_must_use -A clippy::fn_params_excessive_bools -A clippy::used_underscore_items -A clippy::should_panic_without_expect -A clippy::doc_markdown -A clippy::unused_self -A clippy::enum_glob_use -A clippy::unnested_or_patterns -A clippy::implicit_hasher -A clippy::doc_link_with_quotes -A clippy::format_push_string -A clippy::flat_map_option -A clippy::from_iter_instead_of_collect -A clippy::large_types_passed_by_value" ;
+            echo "extra_rustflags=$extra_rustflags" > /builds/worker/fix-out.txt ;
+            ./mach --log-no-times cargo clippy -- -p gkrust -p webrender_bindings --fix --allow-no-vcs --allow-dirty --no-deps >> /builds/worker/fix-out.txt 2>&1 ;
+            (hg diff || git diff) > /builds/worker/webrender-fix.diff
+    fetches:
+        toolchain:
+            - linux64-clang
+            - linux64-rust
+            - linux64-rust-size
+            - linux64-cbindgen
+            - linux64-dump_syms
+            - linux64-sccache
+            - linux64-nasm
+            - linux64-node
+            - linux64-pkgconf
+            - sysroot-x86_64-linux-gnu
+            - sysroot-wasm32-wasi
+
 cargo-audit:
     description: Audit cargo lock files for vulnerable dependencies
     treeherder:
