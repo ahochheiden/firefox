@@ -191,6 +191,7 @@ clippy:
         - flat_map_option
         - from_iter_instead_of_collect
         - large_types_passed_by_value
+        - redundant_feature_names
     extensions:
         - rs
     support-files:
