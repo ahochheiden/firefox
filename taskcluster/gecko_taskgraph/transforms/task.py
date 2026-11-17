@@ -72,8 +72,8 @@ def _run_task_suffix(repo_type):
 RUN_TASK_CACHE_VERSION = "v3"
 
 
-def _run_task_cache_suffix(config, task, uses_run_task):
-    if not uses_run_task:
+def _run_task_cache_suffix(config, task, uses_run_task, cache_name):
+    if not uses_run_task or cache_name.startswith("checkouts-git"):
         return RUN_TASK_CACHE_VERSION
     repo_type = task["attributes"].get("clone_with", config.params["repository_type"])
     return f"{RUN_TASK_CACHE_VERSION}-{_run_task_suffix(repo_type)}"
@@ -705,6 +705,10 @@ def build_docker_worker_payload(config, task, task_def):
         # This means run-task can make changes to cache interaction at any time
         # without regards for backwards or future compatibility.
         #
+        # Git checkout caches are named by RUN_TASK_CACHE_VERSION alone, so
+        # the checkout that worker images seed under that name stays valid
+        # when run-task changes.
+        #
         # But this mechanism only works for in-tree Docker images that are built
         # with the current run-task! For out-of-tree Docker images, we have no
         # way of knowing their content of run-task. So, in addition to varying
@@ -718,16 +722,18 @@ def build_docker_worker_payload(config, task, task_def):
         # the mechanism whereby changing run-task results in new caches
         # everywhere.
 
-        suffix = _run_task_cache_suffix(config, task, run_task)
-        if run_task and out_of_tree_image:
-            name_hash = hashlib.sha256(out_of_tree_image.encode("utf-8")).hexdigest()
-            suffix += name_hash[0:12]
-
         for cache in worker["caches"]:
             # Some caches aren't enabled in environments where we can't
             # guarantee certain behavior. Filter those out.
             if cache.get("skip-untrusted") and level == 1:
                 continue
+
+            suffix = _run_task_cache_suffix(config, task, run_task, cache["name"])
+            if run_task and out_of_tree_image:
+                name_hash = hashlib.sha256(
+                    out_of_tree_image.encode("utf-8")
+                ).hexdigest()
+                suffix += name_hash[0:12]
 
             name = "{trust_domain}-level-{level}-{name}-{suffix}".format(
                 trust_domain=config.graph_config["trust-domain"],
@@ -899,7 +905,7 @@ def build_generic_worker_payload(config, task, task_def):
         if "cache-name" in mount:
             name = mount.pop("cache-name")
             if uses_run_task:
-                name = f"{name}-{_run_task_cache_suffix(config, task, True)}"
+                name = f"{name}-{_run_task_cache_suffix(config, task, True, name)}"
             mount["cacheName"] = "{trust_domain}-level-{level}-{name}".format(
                 trust_domain=config.graph_config["trust-domain"],
                 level=config.params["level"],
@@ -2800,12 +2806,14 @@ def check_run_task_caches(config, tasks):
                     "cache name" % (task["label"], cache)
                 )
 
-            if not cache.endswith(suffix):
+            expected = (
+                RUN_TASK_CACHE_VERSION if re_git_checkout_cache.match(cache) else suffix
+            )
+            if not cache.endswith(expected):
                 raise Exception(
-                    "%s is using a cache (%s) reserved for run-task "
-                    "but the cache name is not dependent on the contents "
-                    "of run-task; change the cache name to conform to the "
-                    "naming requirements" % (task["label"], cache)
+                    f"{task['label']} is using a cache ({cache}) reserved for "
+                    f"run-task but the cache name does not end with {expected}. "
+                    "Change the cache name to conform to the naming requirements."
                 )
 
         if have_checkout_cache and require_sparse_cache and not have_sparse_cache:

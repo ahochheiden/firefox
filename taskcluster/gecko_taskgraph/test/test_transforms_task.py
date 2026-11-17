@@ -13,7 +13,10 @@ from gecko_taskgraph.test.conftest import (
 )
 from gecko_taskgraph.transforms import job  # noqa: F401
 from gecko_taskgraph.transforms.task import (
+    RUN_TASK_CACHE_VERSION,
+    RUN_TASK_GIT,
     TREEHERDER_ROOT_URL,
+    _run_task_cache_suffix,
     _run_task_suffix,
     build_docker_worker_payload,
     build_generic_worker_payload,
@@ -413,6 +416,36 @@ def test_get_default_priority(project, shipping, expected):
     assert get_default_priority(graph_config, project, shipping) == expected
 
 
+@pytest.mark.parametrize(
+    "uses_run_task,cache,expected",
+    [
+        pytest.param(True, "checkouts-git", RUN_TASK_CACHE_VERSION, id="git"),
+        pytest.param(
+            True, "checkouts-git-shallow", RUN_TASK_CACHE_VERSION, id="git-shallow"
+        ),
+        pytest.param(
+            True,
+            "checkouts-hg58",
+            f"{RUN_TASK_CACHE_VERSION}-{_run_task_suffix('hg')}",
+            id="hg",
+        ),
+        pytest.param(False, "checkouts-hg58", RUN_TASK_CACHE_VERSION, id="no-run-task"),
+    ],
+)
+def test_run_task_cache_suffix(uses_run_task, cache, expected):
+    config = FakeTransformConfig(params=FakeParameters({"repository_type": "hg"}))
+    task = {"attributes": {}}
+    assert _run_task_cache_suffix(config, task, uses_run_task, cache) == expected
+
+
+def test_run_task_git_cache_version():
+    with open(RUN_TASK_GIT, "rb") as fh:
+        assert b'b"version=1"' in fh.read(), (
+            "run-task changed the version in its cache requirements, "
+            "so RUN_TASK_CACHE_VERSION needs a bump"
+        )
+
+
 def _checkout_task(clone_with, cache, *run_task_args):
     return {
         "label": "fake-task-label",
@@ -427,7 +460,7 @@ def _checkout_task(clone_with, cache, *run_task_args):
                     "true",
                 ],
                 "cache": {
-                    f"test-domain-level-1-{cache}-v3-{_run_task_suffix(clone_with)}": (
+                    f"test-domain-level-1-{cache}-{RUN_TASK_CACHE_VERSION}": (
                         "/builds/worker/checkouts"
                     ),
                 },
@@ -449,6 +482,17 @@ def test_check_run_task_caches_git_sparse_shallow(run_transform):
         "--gecko-sparse-profile=build/sparse-profiles/mach",
     )
     assert _check_run_task_caches(run_transform, task) == [task]
+
+
+def test_check_run_task_caches_git_no_cache_version(run_transform):
+    task = _checkout_task("git", "checkouts-git-shallow", "--gecko-shallow-clone")
+    task["task"]["payload"]["cache"] = {
+        f"test-domain-level-1-checkouts-git-shallow-{_run_task_suffix('git')}": (
+            "/builds/worker/checkouts"
+        ),
+    }
+    with pytest.raises(Exception, match="conform to the naming requirements"):
+        _check_run_task_caches(run_transform, task)
 
 
 def test_check_run_task_caches_git_missing_sparse_profile(run_transform):
