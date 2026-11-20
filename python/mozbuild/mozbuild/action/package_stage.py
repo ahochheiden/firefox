@@ -10,7 +10,7 @@ import sys
 from argparse import ArgumentParser
 from contextlib import contextmanager
 from io import StringIO
-from typing import Iterable, Optional, Sequence
+from typing import Iterable, Mapping, Optional, Sequence
 
 import buildconfig
 import mozpack.path as mozpath
@@ -32,12 +32,30 @@ class PackagerFileFinder(FileFinder):
         f = super().get(path, known_to_exist)
         # Normalize Info.plist files, and remove the MozillaDeveloper*Path
         # entries which are only needed on unpackaged builds.
-        if mozpath.basename(path) == "Info.plist":
+        if f is not None and mozpath.basename(path) == "Info.plist":
             info = plistlib.load(f.open())
             info.pop("MozillaDeveloperObjPath", None)
             info.pop("MozillaDeveloperRepoPath", None)
             return GeneratedFile(plistlib.dumps(info, sort_keys=False))
         return f
+
+
+class PackageSourcesFinder:
+    def __init__(self, finders, contents):
+        self._finders = finders
+        self._contents = contents
+
+    def find(self, pattern):
+        seen = set()
+        for finder in self._finders:
+            for p, f in finder.find(pattern):
+                if p in seen and mozpath.basename(p) != "chrome.manifest":
+                    errors.fatal(f"{p} is in more than one package source")
+                    continue
+                seen.add(p)
+                if p in self._contents:
+                    f = GeneratedFile(self._contents[p])
+                yield p, f
 
 
 class RemovedFiles(GeneratedFile):
@@ -118,6 +136,8 @@ def package_stage(
     *,
     source: str,
     destination: str,
+    extra_sources: Sequence[str] = (),
+    contents: Optional[Mapping[str, bytes]] = None,
     manifest: Optional[str] = None,
     removals: Optional[str] = None,
     defines: Iterable[str] = (),
@@ -178,6 +198,17 @@ def package_stage(
                 ignore_broken_symlinks=ignore_broken_symlinks,
             )
             finder = PackagerFileFinder(source, find_executables=True, **finder_args)
+            if extra_sources or contents:
+                finder = PackageSourcesFinder(
+                    [
+                        finder,
+                        *(
+                            PackagerFileFinder(s, find_executables=True, **finder_args)
+                            for s in extra_sources
+                        ),
+                    ],
+                    contents or {},
+                )
             if no_pkg_files is not None:
                 sinkformatter = NoPkgFilesRemover(
                     formatter, list(no_pkg_files), manifest is not None
