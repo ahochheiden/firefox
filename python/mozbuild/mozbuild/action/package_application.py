@@ -4,7 +4,7 @@
 
 """Stage, prepare and archive the application package and write its metadata.
 
-Runs the steps in order: multilocale.txt and the locale manifest, stage,
+Runs the steps in order: the locale manifest, stage,
 prepare, sourcestamp, archive, package_name.txt, Windows installer, mozinfo
 copy, build information, language pack.
 """
@@ -36,12 +36,12 @@ from mozbuild.action import (
 from mozbuild.action import package as package_action
 from mozbuild.action.package_stage import package_stage
 from mozbuild.packaging import (
+    CHROME_STAGE_DIR,
     PackagePaths,
     all_locales,
     multilocale_content,
 )
 from mozbuild.repackaging.installer import repackage_installer
-from mozbuild.util import FileAvoidWrite
 
 MODES = ("package", "stage", "install")
 
@@ -52,7 +52,6 @@ def _step(name: str) -> None:
 
 def _stage(
     *,
-    multilocale_txt: str,
     locale_manifest_path: str,
     base_path: str,
     locales: Iterable[str],
@@ -61,9 +60,6 @@ def _stage(
     **package_stage_args,
 ) -> int:
     locales = all_locales(locales)
-
-    with FileAvoidWrite(multilocale_txt) as out:
-        out.write(multilocale_content(locales))
 
     locale_manifest.write_locale_manifest(
         Path(locale_manifest_path), base_path, locales, locale_entries
@@ -308,16 +304,37 @@ def package_application(
         )
         return 1
 
+    prefix = (binpath if android else respath) if manifest else "bin"
+    extra_sources = []
+    for locale in locales:
+        if locale == "en-US":
+            continue
+        chrome_stage = mozpath.join(dist, CHROME_STAGE_DIR, f"locale-{locale}")
+        if not os.path.isdir(mozpath.join(chrome_stage, prefix)):
+            print(
+                f"No chrome files are staged for locale {locale} in "
+                f"{chrome_stage}. Run `./mach build chrome-{locale}` first.",
+                file=sys.stderr,
+            )
+            return 1
+        extra_sources.append(chrome_stage)
+    contents = None
+    if extra_sources:
+        contents = {
+            mozpath.join(prefix, "res", "multilocale.txt"): multilocale_content(
+                locales
+            ).encode()
+        }
+
     _step("stage")
     rc = _stage(
-        multilocale_txt=mozpath.join(
-            dist, binpath if android else respath, "res", "multilocale.txt"
-        ),
         locale_manifest_path=mozpath.join(installer_objdir, "locale-manifest.in"),
         base_path="@BINPATH@" if android else "@RESPATH@",
         locales=locales,
         locale_entries=locale_entries,
         source=dist,
+        extra_sources=extra_sources,
+        contents=contents,
         destination=destination,
         manifest=manifest,
         removals=removals,

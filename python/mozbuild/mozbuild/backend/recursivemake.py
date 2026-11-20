@@ -32,6 +32,7 @@ from mozbuild.frontend.context import (
     SourcePath,
     WasmFlags,
 )
+from mozbuild.packaging import CHROME_STAGE_DIR
 
 from ..frontend.data import (
     BaseLibrary,
@@ -1765,13 +1766,28 @@ class RecursiveMakeBackend(MakeBackend):
         ])
         mk.create_rule([f"merge-{locale}"]).add_dependencies([merge])
         mk.create_rule([f"l10n-{locale}"]).add_dependencies([stage])
+        chrome_stage = f"$(DIST)/{CHROME_STAGE_DIR}/locale-{locale}"
+        chrome_stamp = f"{chrome_stage}.stamp"
+        chrome_prefix = (
+            obj.config.substs["MOZ_PKG_RESPATH"]
+            if obj.config.substs.get("MOZ_PKG_MANIFEST")
+            else "bin"
+        )
         # Tailored target to just add the chrome processing for multi-locale builds
-        mk.create_rule([f"chrome-{locale}"]).add_dependencies([merge]).add_commands([
+        mk.create_rule([chrome_stamp]).add_dependencies([
+            merge,
+            "$(DEPTH)/l10n-manifest.json",
+        ]).add_commands([
             f"$(call py_action,l10n_stage {locale},--locale={locale} "
             "--manifest=$(DEPTH)/l10n-manifest.json "
-            f"--merge-tree={base_merge}/{locale} --dest=$(DIST)/bin "
-            "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
+            f"--merge-tree={base_merge}/{locale} "
+            f"--dest='{chrome_stage}/{chrome_prefix}' "
+            "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome "
+            f"--dep-file={deps}/{locale}.chrome.stamp.pp "
+            f"--dep-target={chrome_stamp})",
+            "@$(TOUCH) $@",
         ])
+        mk.create_rule([f"chrome-{locale}"]).add_dependencies([chrome_stamp])
         if installers:
             self._add_locale_installer_rules(
                 obj, mk, locale, stage, installers, f"{base_merge}/{locale}"
@@ -1785,7 +1801,7 @@ class RecursiveMakeBackend(MakeBackend):
         ])
         mk.add_statement(
             f"EXTRA_MDDEPEND_FILES += {deps}/{locale}.merge.stamp.pp "
-            f"{deps}/{locale}.stage.stamp.pp"
+            f"{deps}/{locale}.stage.stamp.pp {deps}/{locale}.chrome.stamp.pp"
         )
         mk.dump(backend_file, removal_guard=False)
 

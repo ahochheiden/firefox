@@ -13,6 +13,8 @@ from typing import Iterable, Mapping, Optional, Sequence
 import mozpack.path as mozpath
 from mozshellutil import quote as shell_quote
 
+CHROME_STAGE_DIR = "chrome-stage"
+
 NO_PKG_FILES = (
     "core",
     "bsdecho",

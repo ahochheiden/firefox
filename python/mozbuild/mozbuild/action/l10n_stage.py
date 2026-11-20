@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Callable, Iterator, Optional
 
 import mozpack.path as mozpath
-from mach.filelock import FileLock, Timeout
 from mozpack.chrome.manifest import parse_manifest_line
 
 from mozbuild.frontend.l10n_manifest import (
@@ -78,6 +77,8 @@ def stage_locale(
     dep_target: Optional[str] = None,
 ) -> None:
     dest = dest_xpi_stage
+    if mode == "chrome":
+        dest = dest.with_name(f"{dest.name}.staging")
     manifest = load_l10n_manifest(manifest_path)
     state = StageState(
         locale=locale,
@@ -89,7 +90,7 @@ def stage_locale(
         mode=mode,
     )
     state.reads.add(str(manifest_path))
-    if mode == "langpack" and dest.exists():
+    if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True, exist_ok=True)
     for context in manifest.contexts:
@@ -98,6 +99,10 @@ def stage_locale(
     if mode == "langpack":
         _write_multilocale_txt(state)
     _install_l10n_coverage(state)
+    if mode == "chrome":
+        if dest_xpi_stage.exists():
+            shutil.rmtree(dest_xpi_stage)
+        dest.rename(dest_xpi_stage)
     if dep_file:
         with FileAvoidWrite(dep_file) as fh:
             write_dep_makefile(
@@ -189,7 +194,7 @@ def _stage_context(state: StageState, context: L10nManifestContextData) -> None:
     """Stage one L10nManifestContextData into state.dest.
 
     jar.mn locale entries run in both modes since they're chrome
-    content that mach package-multi-locale accumulates into the en-US
+    content that mach package-multi-locale packages with the en-US
     dist tree alongside their use in langpack staging.
 
     LOCALIZED_GENERATED_FILES scripts plus LOCALIZED_FILES and
@@ -357,7 +362,6 @@ def _stage_entry(
     defines: Optional[dict[str, object]],
 ) -> None:
     Path(dest).parent.mkdir(parents=True, exist_ok=True)
-    Path(dest).unlink(missing_ok=True)
     reads = {src}
     if preprocess:
         reads |= _preprocess_to(src, dest, defines)
@@ -384,38 +388,19 @@ def _copy_to(src: str, dest: str) -> None:
 
 def _write_chrome_manifests(state: StageState) -> None:
     """Write all collected manifest files. Entries are deduplicated and
-    sorted, so a file's content does not depend on the order locales are
-    staged in. If a manifest file already exists on disk, its lines merge
-    with the new entries so chrome-mode multi-locale runs accumulate
-    per-locale entries on top of the en-US baseline (and on top of any
-    earlier locales' entries) instead of clobbering them. Locales stage
-    concurrently into the same destination, so the read, merge and write
-    runs under one lock, held on a file beside the destination rather than
-    inside it.
+    sorted. If a manifest file already exists on disk, its lines merge
+    with the new entries.
     """
-    if not state.manifest_entries:
-        return
-
-    lock_path = state.dest.parent / f"{state.dest.name}.l10n-stage.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    timeout = 60
-    try:
-        with FileLock(lock_path, timeout=timeout):
-            for relpath, entries in state.manifest_entries.items():
-                path = state.dest / relpath
-                path.parent.mkdir(parents=True, exist_ok=True)
-                existing = []
-                if path.exists():
-                    with path.open(encoding="utf-8") as f:
-                        existing = [line.rstrip("\r\n") for line in f if line.strip()]
-                ordered = sorted(set(existing + entries))
-                with path.open("w", encoding="utf-8", newline="\n") as f:
-                    f.write("\n".join(ordered) + "\n")
-    except Timeout as exc:
-        raise RuntimeError(
-            f"Could not acquire {lock_path} after {timeout} seconds. Another "
-            "locale is staging into the same destination."
-        ) from exc
+    for relpath, entries in state.manifest_entries.items():
+        path = state.dest / relpath
+        path.parent.mkdir(parents=True, exist_ok=True)
+        existing = []
+        if path.exists():
+            with path.open(encoding="utf-8") as f:
+                existing = [line.rstrip("\r\n") for line in f if line.strip()]
+        ordered = sorted(set(existing + entries))
+        with path.open("w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(ordered) + "\n")
 
 
 def _stage_jar_section(
@@ -494,10 +479,9 @@ def _stage_jar_section(
         # sub-app's chrome.manifest from the langpack root with an
         # `application=` qualifier so `langpack_manifest.py` can recurse
         # into the sub-app dir when populating `manifest.json`'s
-        # `chrome_resources`. Skipped in chrome mode: that path stages
-        # into `dist/bin`, where the sub-app's chrome.manifest is
-        # discovered by the runtime chrome registry without a root
-        # reference.
+        # `chrome_resources`. Skipped in chrome mode: the packager
+        # rejects a `manifest` entry with flags, and the package manifest
+        # lists the sub-app's chrome.manifest itself.
         if context.install_subdir and state.mode == "langpack":
             sub_chrome = mozpath.join(context.install_subdir, "chrome.manifest")
             appid = state.manifest.moz_app_id
@@ -721,9 +705,9 @@ def main(argv: list[str]) -> int:
         choices=("langpack", "chrome"),
         default="langpack",
         help="Staging mode. langpack (default) wipes dest and processes "
-        "all subsystems. chrome leaves dest intact and only stages "
-        "jar.mn locale entries (used by mach package-multi-locale to "
-        "accumulate per-locale chrome into the same dist tree).",
+        "all subsystems. chrome only stages jar.mn locale entries, and "
+        "replaces dest once staging succeeded (used by mach "
+        "package-multi-locale, which packages one such tree per locale).",
     )
     parser.add_argument(
         "--dep-file", help="Make dependency file listing the files staging read"
