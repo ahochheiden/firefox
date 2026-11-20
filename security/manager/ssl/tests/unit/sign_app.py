@@ -362,7 +362,9 @@ def main(outputFile, appPath, *args):
     """Main entrypoint. Given an already-opened file-like
     object, a path to the app directory to sign, and some
     optional arguments, signs the contents of the directory and
-    writes the resulting package to the 'file'."""
+    writes the resulting package to the 'file'. Returns a set of
+    the files and directories in the app directory, so that the
+    build backend can invoke this script again when needed."""
     parser = argparse.ArgumentParser(description="Sign an app.")
     parser.add_argument(
         "-i",
@@ -455,3 +457,8 @@ def main(outputFile, appPath, *args):
         parsed.empty_signerInfos,
         int(parsed.pad_headers),
     )
+    deps = set()
+    for path, _dirs, files in os.walk(os.path.normpath(appPath)):
+        deps.add(path)
+        deps.update(os.path.join(path, f) for f in files)
+    return deps
