@@ -3,16 +3,18 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 import os
+import plistlib
 import tempfile
 import unittest
 from unittest import mock
 
 import mozunit
 from mozpack.errors import AccumulatedErrors, ErrorMessage, errors
+from mozpack.mozjar import JarReader
 
 from mozbuild.action import package_stage
 
-_SUBSTS = {"OS_ARCH": "Linux"}
+_SUBSTS = {"OS_ARCH": "Linux", "OMNIJAR_NAME": "omni.ja"}
 _DEFINES = {"ALLDEFINES": {}}
 
 
@@ -137,6 +139,229 @@ class TestPackageStage(unittest.TestCase):
             self.assertEqual(
                 self._staged(staged), ["bar.txt", "foo.txt", "nsinstall", "precomplete"]
             )
+
+    def _write(self, root, files):
+        for path, content in files.items():
+            full = os.path.join(root, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as f:
+                f.write(content)
+
+    def _read(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def test_extra_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, _ = self._tree(tmp)
+            extra = os.path.join(tmp, "extra")
+            self._write(extra, {"bin/baz.txt": "baz.txt"})
+            staged = os.path.join(tmp, "staged")
+
+            self.assertEqual(self._stage(source, staged, extra_sources=[extra]), 0)
+
+            self.assertEqual(
+                self._staged(staged),
+                ["bar.txt", "baz.txt", "foo.txt", "nsinstall", "precomplete"],
+            )
+
+    def test_extra_sources_info_plist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, _ = self._tree(tmp)
+            with open(os.path.join(source, "bin", "Info.plist"), "wb") as f:
+                plistlib.dump(
+                    {"CFBundleName": "App", "MozillaDeveloperObjPath": "/obj"}, f
+                )
+            extra = os.path.join(tmp, "extra")
+            self._write(extra, {"bin/baz.txt": "baz.txt"})
+            manifest = os.path.join(tmp, "package-manifest.in")
+            with open(manifest, "w") as f:
+                f.write("[app]\n/bin/Info.plist\n/bin/baz.txt\n")
+            staged = os.path.join(tmp, "staged")
+
+            self.assertEqual(
+                self._stage(source, staged, manifest=manifest, extra_sources=[extra]),
+                0,
+            )
+
+            self.assertEqual(
+                self._staged(staged), ["Info.plist", "baz.txt", "precomplete"]
+            )
+            with open(os.path.join(staged, "Info.plist"), "rb") as f:
+                self.assertEqual(plistlib.load(f), {"CFBundleName": "App"})
+
+    def _chrome_trees(self, tmp):
+        source = os.path.join(tmp, "dist")
+        self._write(
+            source,
+            {
+                "bin/chrome.manifest": "manifest chrome/toolkit.manifest\n",
+                "bin/chrome/toolkit.manifest": "content global toolkit/content/\n",
+                "bin/chrome/toolkit/content/a.js": "a\n",
+            },
+        )
+        extras = []
+        for locale in ("de", "fr"):
+            extra = os.path.join(tmp, locale)
+            self._write(
+                extra,
+                {
+                    "bin/chrome.manifest": f"manifest chrome/{locale}.manifest\n",
+                    f"bin/chrome/{locale}.manifest": (
+                        f"locale global {locale} {locale}/locale/{locale}/global/\n"
+                    ),
+                    f"bin/chrome/{locale}/locale/{locale}/global/x.properties": "x\n",
+                },
+            )
+            extras.append(extra)
+        return source, extras
+
+    def test_extra_sources_chrome_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, extras = self._chrome_trees(tmp)
+            staged = os.path.join(tmp, "staged")
+
+            self.assertEqual(self._stage(source, staged, extra_sources=extras), 0)
+
+            self.assertEqual(
+                self._read(os.path.join(staged, "chrome.manifest")),
+                "manifest chrome/chrome.manifest\n",
+            )
+            self.assertEqual(
+                self._read(os.path.join(staged, "chrome", "chrome.manifest")),
+                "locale global de de/locale/de/global/\n"
+                "locale global fr fr/locale/fr/global/\n"
+                "content global toolkit/content/\n",
+            )
+
+    def test_extra_sources_chrome_manifest_package_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, extras = self._chrome_trees(tmp)
+            manifest = os.path.join(tmp, "package-manifest.in")
+            with open(manifest, "w") as f:
+                f.write(
+                    "[app]\n"
+                    "/bin/chrome/toolkit.manifest\n"
+                    "/bin/chrome/toolkit/*\n"
+                    "/bin/chrome/de.manifest\n"
+                    "/bin/chrome/de/*\n"
+                    "/bin/chrome/fr.manifest\n"
+                    "/bin/chrome/fr/*\n"
+                )
+            staged = os.path.join(tmp, "staged")
+
+            self.assertEqual(
+                self._stage(source, staged, manifest=manifest, extra_sources=extras), 0
+            )
+
+            self.assertEqual(
+                self._read(os.path.join(staged, "chrome.manifest")),
+                "manifest chrome/chrome.manifest\n",
+            )
+            self.assertEqual(
+                self._read(os.path.join(staged, "chrome", "chrome.manifest")),
+                "content global toolkit/content/\n"
+                "locale global de de/locale/de/global/\n"
+                "locale global fr fr/locale/fr/global/\n",
+            )
+
+    def test_extra_sources_chrome_manifest_formats(self):
+        expected = {
+            "jar": [
+                "chrome.manifest",
+                "chrome/chrome.manifest",
+                "chrome/de.jar",
+                "chrome/fr.jar",
+                "chrome/toolkit.jar",
+                "precomplete",
+            ],
+            "omni": ["omni.ja", "precomplete"],
+        }
+        for package_format, files in expected.items():
+            with self.subTest(package_format), tempfile.TemporaryDirectory() as tmp:
+                source, extras = self._chrome_trees(tmp)
+                staged = os.path.join(tmp, "staged")
+
+                self.assertEqual(
+                    self._stage(
+                        source,
+                        staged,
+                        package_format=package_format,
+                        extra_sources=extras,
+                    ),
+                    0,
+                )
+
+                self.assertEqual(
+                    [f.replace(os.sep, "/") for f in self._staged(staged)], files
+                )
+
+    def test_extra_sources_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "dist")
+            self._write(
+                source,
+                {
+                    "bin/chrome.manifest": "manifest chrome/toolkit.manifest\n",
+                    "bin/chrome/toolkit.manifest": "content global toolkit/content/\n",
+                    "bin/chrome/toolkit/content/a.js": "a\n",
+                    "bin/hyphenation/hyph.dic": "hyph",
+                    "bin/localization/en-US/a.ftl": "en-US",
+                    "bin/modules/a.sys.mjs": "module",
+                },
+            )
+            extras = [os.path.join(tmp, locale) for locale in ("eo", "en-GB")]
+            for extra in extras:
+                locale = os.path.basename(extra)
+                self._write(extra, {f"bin/localization/{locale}/a.ftl": locale})
+            staged = os.path.join(tmp, "staged")
+
+            self.assertEqual(
+                self._stage(
+                    source, staged, package_format="omni", extra_sources=extras
+                ),
+                0,
+            )
+
+            self.assertEqual(
+                [e.filename for e in JarReader(os.path.join(staged, "omni.ja"))],
+                [
+                    "chrome.manifest",
+                    "chrome/chrome.manifest",
+                    "chrome/toolkit/content/a.js",
+                    "hyphenation/hyph.dic",
+                    "localization/en-GB/a.ftl",
+                    "localization/en-US/a.ftl",
+                    "localization/eo/a.ftl",
+                    "modules/a.sys.mjs",
+                ],
+            )
+
+    def test_extra_sources_duplicate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, _ = self._tree(tmp)
+            extra = os.path.join(tmp, "extra")
+            self._write(extra, {"bin/foo.txt": "other"})
+
+            with self.assertRaises(AccumulatedErrors):
+                self._stage(
+                    source,
+                    os.path.join(tmp, "staged"),
+                    extra_sources=[extra],
+                    ignore_errors=True,
+                )
+
+    def test_contents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, _ = self._tree(tmp)
+            staged = os.path.join(tmp, "staged")
+
+            self.assertEqual(
+                self._stage(source, staged, contents={"bin/foo.txt": b"replaced"}), 0
+            )
+
+            self.assertEqual(self._read(os.path.join(staged, "foo.txt")), "replaced")
+            self.assertEqual(self._read(os.path.join(staged, "bar.txt")), "bar.txt")
 
     def test_ignore_errors_per_invocation(self):
         with tempfile.TemporaryDirectory() as tmp:
