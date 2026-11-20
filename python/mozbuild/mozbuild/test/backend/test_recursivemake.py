@@ -387,11 +387,17 @@ class TestRecursiveMakeBackend(BackendTester):
                 "\t@$(TOUCH) $@",
                 "merge-de: locales/de.merge.stamp",
                 "l10n-de: locales/de.stage.stamp",
-                "chrome-de: locales/de.merge.stamp",
+                "$(DIST)/chrome-stage/locale-de/stamp: locales/de.merge.stamp "
+                "$(DEPTH)/l10n-manifest.json",
                 "\t$(call py_action,l10n_stage de,--locale=de "
                 "--manifest=$(DEPTH)/l10n-manifest.json "
-                "--merge-tree=$(topobjdir)/locales/merge-dir/de --dest=$(DIST)/bin "
-                "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
+                "--merge-tree=$(topobjdir)/locales/merge-dir/de "
+                "--dest='$(DIST)/chrome-stage/locale-de/bin' "
+                "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome "
+                "--dep-file=locales/$(MDDEPDIR)/de.chrome.stamp.pp "
+                "--dep-target=$(DIST)/chrome-stage/locale-de/stamp)",
+                "\t@$(TOUCH) $@",
+                "chrome-de: $(DIST)/chrome-stage/locale-de/stamp",
                 "langpack-de: locales/de.stage.stamp",
                 "\t$(call py_action,package_langpack de,--locale=de "
                 "--xpi-stage=$(DIST)/xpi-stage/locale-de "
@@ -414,7 +420,32 @@ class TestRecursiveMakeBackend(BackendTester):
                 ".PHONY: locales/de.l10n-listing merge-de l10n-de chrome-de "
                 "langpack-de repackage-zip-de installers-de",
                 "EXTRA_MDDEPEND_FILES += locales/$(MDDEPDIR)/de.merge.stamp.pp "
-                "locales/$(MDDEPDIR)/de.stage.stamp.pp",
+                "locales/$(MDDEPDIR)/de.stage.stamp.pp "
+                "locales/$(MDDEPDIR)/de.chrome.stamp.pp",
+            ],
+        )
+
+    def test_locale_repacks_chrome_package_manifest(self):
+        env = self._get_environment(
+            "locale-repacks",
+            substs={
+                "MOZ_PKG_MANIFEST": "/src/browser/installer/package-manifest.in",
+                "MOZ_PKG_RESPATH": "Firefox Nightly.app/Contents/Resources",
+            },
+        )
+        env = self._consume("locale-repacks", RecursiveMakeBackend, env=env)
+        lines = self._locale_repack_lines(env)
+        self.assertEqual(
+            [l for l in lines if "--mode=chrome" in l],
+            [
+                "\t$(call py_action,l10n_stage de,--locale=de "
+                "--manifest=$(DEPTH)/l10n-manifest.json "
+                "--merge-tree=$(topobjdir)/locales/merge-dir/de "
+                "--dest='$(DIST)/chrome-stage/locale-de/"
+                "Firefox Nightly.app/Contents/Resources' "
+                "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome "
+                "--dep-file=locales/$(MDDEPDIR)/de.chrome.stamp.pp "
+                "--dep-target=$(DIST)/chrome-stage/locale-de/stamp)",
             ],
         )
 
@@ -435,10 +466,13 @@ class TestRecursiveMakeBackend(BackendTester):
                 "$(DEPTH)/l10n-manifest.json",
                 "merge-de: locales/de.merge.stamp",
                 "l10n-de: locales/de.stage.stamp",
-                "chrome-de: locales/de.merge.stamp",
+                "$(DIST)/chrome-stage/locale-de/stamp: locales/de.merge.stamp "
+                "$(DEPTH)/l10n-manifest.json",
+                "chrome-de: $(DIST)/chrome-stage/locale-de/stamp",
                 ".PHONY: locales/de.l10n-listing merge-de l10n-de chrome-de",
                 "EXTRA_MDDEPEND_FILES += locales/$(MDDEPDIR)/de.merge.stamp.pp "
-                "locales/$(MDDEPDIR)/de.stage.stamp.pp",
+                "locales/$(MDDEPDIR)/de.stage.stamp.pp "
+                "locales/$(MDDEPDIR)/de.chrome.stamp.pp",
             ],
         )
 
