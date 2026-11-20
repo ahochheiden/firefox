@@ -38,8 +38,9 @@ def main(output):
     Generates a JSON file that maps "bucket/collection" to the last_modified
     value within.
 
-    Returns a set of the file locations of the recorded RemoteSettings dumps,
-    so that the build backend can invoke this script again when needed.
+    Returns a set of the file locations of the recorded RemoteSettings dumps
+    and of the directories searched for them, so that the build backend can
+    invoke this script again when needed.
 
     The validity of the JSON file is verified through unit tests at
     services/settings/test/unit/test_remote_settings_dump_lastmodified.js
@@ -74,16 +75,18 @@ def main(output):
         dumps_locations += ["services/settings/dumps/"]
 
     remotesettings_dumps = {}
+    input_files = set()
     for dumps_location in dumps_locations:
         dumps_root_dir = mozpath.join(buildconfig.topsrcdir, *dumps_location.split("/"))
+        input_files.add(mozpath.normpath(dumps_root_dir))
         for path in glob.iglob(mozpath.join(dumps_root_dir, "*", "*.json")):
             folder, filename = os.path.split(path)
+            input_files.add(folder)
             bucket = os.path.basename(folder)
             collection, _ = os.path.splitext(filename)
             remotesettings_dumps[f"{bucket}/{collection}"] = path
 
     output_dict = {}
-    input_files = set()
 
     for key, input_file in remotesettings_dumps.items():
         input_files.add(input_file)
