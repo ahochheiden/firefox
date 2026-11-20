@@ -73,7 +73,6 @@ _SUBSTS = {
     "PACKAGE_MANIFEST_DEFINES": "-DMOZ_APP_NAME=firefox",
     "PACKAGE_TOOLKIT_DEFINES": "-DDLL_SUFFIX=.so",
     "ACDEFINES": "-DXP_LINUX=1",
-    "NO_PKG_FILES": ["core", "nsinstall"],
     "MOZ_PACKAGER_MINIFY": "1",
     "JAR_COMPRESSION": "none",
     "TAR": "tar",

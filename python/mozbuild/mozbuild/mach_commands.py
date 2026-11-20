@@ -1629,7 +1629,6 @@ def source_package(command_context, output, upload):
             with open(sourcestamp_path, "w") as fd:
                 fd.write(f"{buildid}\n{source_url}")
 
-        # this should match SOURCE_TAR in packager.mk.
         archive_prefix = f"{substs['MOZ_APP_NAME']}-{substs['MOZ_APP_VERSION']}"
         archive_path = os.path.join(
             substs["DIST"], output or f"{archive_prefix}.tar.xz"
