@@ -1932,8 +1932,7 @@ VARIABLES = {
         for files built into `$(DIST)/bin`, or `%/absolute/path` for files
         outside the build tree. The build backend writes the basenames to
         `<topobjdir>/jsshell-archive.list`; the packager reads it via
-        --files-from when producing the archive named by JSSHELL_NAME (from
-        package-name.mk).
+        --files-from when producing the archive named by JSSHELL_NAME.
         """,
     ),
     "MACOS_BUNDLES": (

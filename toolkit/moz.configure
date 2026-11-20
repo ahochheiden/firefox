@@ -3980,15 +3980,6 @@ def pkg_jsshell_name(platform, simple_name):
 set_config("JSSHELL_NAME", pkg_jsshell_name)
 
 
-@depends(when=True)
-@imports(_from="mozbuild.packaging", _import="NO_PKG_FILES")
-def no_pkg_files():
-    return list(NO_PKG_FILES)
-
-
-set_config("NO_PKG_FILES", no_pkg_files)
-
-
 @depends(
     library_name_info.dll.prefix,
     library_name_info.dll.suffix,
