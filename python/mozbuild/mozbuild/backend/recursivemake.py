@@ -1759,13 +1759,24 @@ class RecursiveMakeBackend(MakeBackend):
         ])
         mk.create_rule([f"merge-{locale}"]).add_dependencies([merge])
         mk.create_rule([f"l10n-{locale}"]).add_dependencies([stage])
+        chrome_stage = self._dist_path(repack.chrome_stage)
+        chrome_stamp = f"{chrome_stage}/stamp"
+        chrome_prefix = repack.chrome_prefix
         # Tailored target to just add the chrome processing for multi-locale builds
-        mk.create_rule([f"chrome-{locale}"]).add_dependencies([merge]).add_commands([
+        mk.create_rule([chrome_stamp]).add_dependencies([
+            merge,
+            "$(DEPTH)/l10n-manifest.json",
+        ]).add_commands([
             f"$(call py_action,l10n_stage {locale},--locale={locale} "
             "--manifest=$(DEPTH)/l10n-manifest.json "
-            f"--merge-tree={locale_merge} --dest=$(DIST)/bin "
-            "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome)",
+            f"--merge-tree={locale_merge} "
+            f"--dest='{chrome_stage}/{chrome_prefix}' "
+            "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome "
+            f"--dep-file={deps}/{locale}.chrome.stamp.pp "
+            f"--dep-target={chrome_stamp})",
+            "@$(TOUCH) $@",
         ])
+        mk.create_rule([f"chrome-{locale}"]).add_dependencies([chrome_stamp])
         if installers:
             self._add_locale_installer_rules(mk, repack, installers)
         mk.create_rule([".PHONY"]).add_dependencies([
@@ -1777,7 +1788,7 @@ class RecursiveMakeBackend(MakeBackend):
         ])
         mk.add_statement(
             f"EXTRA_MDDEPEND_FILES += {deps}/{locale}.merge.stamp.pp "
-            f"{deps}/{locale}.stage.stamp.pp"
+            f"{deps}/{locale}.stage.stamp.pp {deps}/{locale}.chrome.stamp.pp"
         )
         mk.dump(backend_file, removal_guard=False)
 

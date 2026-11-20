@@ -418,9 +418,7 @@ class TestGtestCommand(unittest.TestCase):
 class TestMultiLocaleCommand(unittest.TestCase):
     @contextlib.contextmanager
     def _prerequisites(self):
-        with mock.patch.object(mach_commands, "ensure_l10n_central"), mock.patch.object(
-            mach_commands, "_assemble_staged_macos_bundles", return_value=0
-        ) as self.assemble:
+        with mock.patch.object(mach_commands, "ensure_l10n_central"):
             yield
 
     def _substs(self, **overrides):
@@ -440,27 +438,6 @@ class TestMultiLocaleCommand(unittest.TestCase):
         kwargs = calls["application"].call_args.kwargs
         self.assertEqual(kwargs["locales"], ["de", "fr"])
         self.assertIsNone(kwargs["ab_cd"])
-        self.assemble.assert_not_called()
-
-    def test_macos(self):
-        context = _context(self._substs(MOZ_WIDGET_TOOLKIT="cocoa"))
-        with self._prerequisites():
-            with _routed() as calls:
-                rc = mach_commands.package_l10n(context, locales=["de"])
-
-        self.assertEqual(rc, 0)
-        self.assemble.assert_called_once_with(context)
-        calls["application"].assert_called_once()
-
-    def test_macos_assembly_failure(self):
-        context = _context(self._substs(MOZ_WIDGET_TOOLKIT="cocoa"))
-        with self._prerequisites():
-            self.assemble.return_value = 2
-            with _routed() as calls:
-                rc = mach_commands.package_l10n(context, locales=["de"])
-
-        self.assertEqual(rc, 2)
-        calls["application"].assert_not_called()
 
     def test_android(self):
         context = _context(self._substs(MOZ_BUILD_APP="mobile/android"))
@@ -469,7 +446,6 @@ class TestMultiLocaleCommand(unittest.TestCase):
                 mach_commands.package_l10n(context, locales=["de"])
 
         self.assertEqual(calls["application"].call_args.kwargs["ab_cd"], "multi")
-        self.assemble.assert_not_called()
 
     def test_en_us(self):
         context = _context(self._substs())
