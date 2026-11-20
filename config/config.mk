@@ -102,8 +102,6 @@ TOUCH ?= touch
 # `mail` resolves in en-US builds and in repacks.
 LOCALE_TOPDIR ?= $(topsrcdir)
 
-TAR_CREATE_FLAGS = -chf
-
 #
 # Default command macros; can be overridden in <arch>.mk.
 #

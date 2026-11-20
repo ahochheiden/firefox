@@ -39,11 +39,6 @@ install_manifest_depends = \
   $(BUILD_BACKEND_FILES) \
   $(NULL)
 
-ifndef JS_STANDALONE
-include $(topsrcdir)/toolkit/mozapps/installer/package-name.mk
-include $(topsrcdir)/toolkit/mozapps/installer/upload-files.mk
-endif
-
 # Dummy rule for the cases below where we don't depend on dist/include
 recurse_pre-export:
 
