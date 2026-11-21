@@ -14,6 +14,8 @@ The stub installer probably won't be built by default in a local tree; normally 
 
 The uninstaller is built as part of the main application build, not the installer target, so `mach build` is what will get you an uninstaller. You'll find it at `$OBJDIR/dist/bin/uninstall/helper.exe`.
 
+An artifact build does not build the uninstaller or the maintenance service installer. It uses the ones from the downloaded build, so a change to `uninstaller.nsi` or `maintenanceservice_installer.nsi` needs a full build.
+
 ### Branding
 
 By default local builds use "unofficial" branding, which somewhat resembles a previous version of the Nightly branding, but is designed not to resemble any official channel too closely.
