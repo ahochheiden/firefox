@@ -415,10 +415,17 @@ def test_mozperftest_get_test_list_skips_objdir(MockSI, MockTM, structured_logge
         from mozperftest.perfdocs.framework_gatherers import MozperftestGatherer
 
         g = MozperftestGatherer(top_dir / "config.yml", top_dir)
-        result = g.get_test_list()
+        with mock.patch(
+            "mozperftest.perfdocs.utils.get_repository_object"
+        ) as get_repository_object:
+            get_repository_object.return_value.get_tracked_files.return_value = [
+                "missing/perftest.toml",
+                "suite/perftest.toml",
+            ]
+            result = g.get_test_list()
 
-        processed_paths = [str(c[0][0]) for c in MockTM.call_args_list]
-        assert all("obj-debug" not in p for p in processed_paths)
+        processed_paths = [c[0][0] for c in MockTM.call_args_list]
+        assert processed_paths == [[str(suite_dir / "perftest.toml")]]
         assert len(result) > 0
 
 

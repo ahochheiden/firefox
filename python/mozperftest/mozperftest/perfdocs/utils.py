@@ -7,7 +7,7 @@ import os
 import pathlib
 
 import yaml
-from mozversioncontrol import get_repository_object
+from mozversioncontrol import InvalidRepoPath, MissingVCSTool, get_repository_object
 
 from mozperftest.perfdocs.logger import PerfDocLogger
 
@@ -153,3 +153,15 @@ def get_changed_files(top_dir):
     """
     repo = get_repository_object(top_dir)
     return list(set(repo.get_changed_files() + repo.get_outgoing_files()))
+
+
+def find_files(top_dir, pattern):
+    top_dir = pathlib.Path(top_dir)
+    try:
+        repo = get_repository_object(top_dir)
+    except (InvalidRepoPath, MissingVCSTool):
+        repo = None
+    if repo is None or repo.name == "src":
+        return sorted(top_dir.glob(pattern))
+    paths = (top_dir / p for p in repo.get_tracked_files([pattern]))
+    return [p for p in paths if p.exists()]
