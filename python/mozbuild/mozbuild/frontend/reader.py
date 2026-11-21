@@ -35,6 +35,11 @@ from itertools import chain
 import mozpack.path as mozpath
 import mozshellutil
 from mozpack.files import FileFinder
+from mozversioncontrol import (
+    InvalidRepoPath,
+    MissingVCSTool,
+    get_repository_object,
+)
 
 from mozbuild.backend.configenvironment import ConfigEnvironment
 from mozbuild.base import ExecutionSummary
@@ -928,12 +933,42 @@ class BuildReader:
         self._gyp_file_count += len(all_gyp_paths)
         self._gyp_worker_pool.shutdown()
 
+    def _tracked_mozbuild_paths(self):
+        paths = []
+        for subdir in ("", "comm"):
+            path = mozpath.join(self.config.topsrcdir, subdir)
+            try:
+                repo = get_repository_object(path)
+            except (InvalidRepoPath, MissingVCSTool):
+                if subdir and not os.path.exists(path):
+                    continue
+                return None
+            if repo.name == "src":
+                return None
+            paths += [
+                mozpath.join(subdir, p)
+                for p in repo.get_tracked_files(["**/moz.build"])
+            ]
+        return paths
+
     def all_mozbuild_paths(self):
         """Iterator over all available moz.build files.
 
         This method has little to do with the reader. It should arguably belong
         elsewhere.
         """
+        base_dir = self._relevant_mozbuild_finder.base
+        # Share the ignores at the cost of a little bit of speed and readability
+        ignores = self._relevant_mozbuild_finder.ignore
+
+        if (tracked := self._tracked_mozbuild_paths()) is not None:
+            for path in tracked:
+                if all(not mozpath.match(path, p) for p in ignores) and os.path.exists(
+                    mozpath.join(base_dir, path)
+                ):
+                    yield path
+            return
+
         # In the future, we may traverse moz.build files by looking
         # for DIRS references in the AST, even if a directory is added behind
         # a conditional. For now, just walk the filesystem.
@@ -941,10 +976,6 @@ class BuildReader:
         # The implementation below replaces using
         # `self._relevant_mozbuild_finder.find("**/moz.build")`, in addition to
         # filtering out folders that contain a `config.status` file (see below).
-
-        base_dir = self._relevant_mozbuild_finder.base
-        # Share the ignores at the cost of a little bit of speed and readability
-        ignores = self._relevant_mozbuild_finder.ignore
 
         def should_include_dir(relpath, d):
             d = mozpath.join(relpath, d)

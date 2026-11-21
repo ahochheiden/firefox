@@ -3,10 +3,13 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 import os
+import tempfile
 import unittest
+from unittest import mock
 
 import mozpack.path as mozpath
 from mozunit import main
+from mozversioncontrol import InvalidRepoPath
 
 from mozbuild import schedules
 from mozbuild.frontend.context import BugzillaComponent
@@ -380,6 +383,72 @@ class TestBuildReader(unittest.TestCase):
         # Ensure no duplicate paths.
         self.assertEqual(sorted(paths), sorted(set(paths)))
         self.assertEqual(len(paths), 10)
+
+    def _all_mozbuild_paths(self, dirs, tracked):
+        def get_repository_object(path):
+            subdir = "comm" if mozpath.basename(path) == "comm" else ""
+            if subdir not in tracked:
+                raise InvalidRepoPath(path)
+            repo = mock.Mock()
+            repo.name = "git"
+            repo.get_tracked_files.return_value = tracked[subdir]
+            return repo
+
+        with tempfile.TemporaryDirectory() as topsrcdir:
+            for path in dirs:
+                os.makedirs(mozpath.join(topsrcdir, path), exist_ok=True)
+                with open(mozpath.join(topsrcdir, path, "moz.build"), "w"):
+                    pass
+
+            with mock.patch(
+                "mozbuild.frontend.reader.get_repository_object",
+                get_repository_object,
+            ):
+                reader = BuildReader(MockConfig(topsrcdir))
+                return list(reader.all_mozbuild_paths())
+
+    def test_all_mozbuild_paths_tracked(self):
+        self.assertEqual(
+            self._all_mozbuild_paths(
+                ("", "d1", "obj-x", "comm/mail"),
+                {
+                    "": [
+                        "d1/moz.build",
+                        "missing/moz.build",
+                        "moz.build",
+                        "obj-x/moz.build",
+                    ],
+                    "comm": ["mail/moz.build"],
+                },
+            ),
+            ["d1/moz.build", "moz.build", "comm/mail/moz.build"],
+        )
+
+    def test_all_mozbuild_paths_comm_absent(self):
+        self.assertEqual(
+            self._all_mozbuild_paths(("", "untracked"), {"": ["moz.build"]}),
+            ["moz.build"],
+        )
+
+    def test_all_mozbuild_paths_comm_untracked(self):
+        self.assertEqual(
+            sorted(
+                self._all_mozbuild_paths(
+                    ("", "comm/mail", "obj-x"), {"": ["moz.build"]}
+                )
+            ),
+            ["comm/mail/moz.build", "moz.build"],
+        )
+
+    def test_all_mozbuild_paths_source_archive(self):
+        repo = mock.Mock()
+        repo.name = "src"
+        with mock.patch(
+            "mozbuild.frontend.reader.get_repository_object", return_value=repo
+        ):
+            reader = self.reader("reader-relevant-mozbuild")
+            self.assertEqual(len(list(reader.all_mozbuild_paths())), 10)
+        repo.get_tracked_files.assert_not_called()
 
     def test_files_bad_bug_component(self):
         reader = self.reader("files-info")

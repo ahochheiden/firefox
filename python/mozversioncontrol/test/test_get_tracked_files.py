@@ -13,15 +13,15 @@ from mozversioncontrol import get_repository_object
 
 def create_files(working_dir):
     (Path(working_dir) / ".gitignore").touch()
-    for path in ("a/x.idl", "a/b/y.idl", "a/b/z.txt"):
+    for path in ("a/x.idl", "a/b/y.idl", "a/b/z.txt", "w.idl"):
         fullpath = Path(working_dir) / path
         fullpath.parent.mkdir(parents=True, exist_ok=True)
         fullpath.write_text("x\n", encoding="utf-8")
 
 
 STEPS = {
-    "hg": [create_files, "hg add a"],
-    "git": [create_files, "git add a"],
+    "hg": [create_files, "hg add a w.idl"],
+    "git": [create_files, "git add a w.idl"],
     "jj": [create_files],
     "src": [create_files],
 }
@@ -32,7 +32,7 @@ def test_get_tracked_files(repo):
         repo.execute_next_step()
 
     vcs = get_repository_object(repo.dir)
-    assert vcs.get_tracked_files(["**/*.idl"]) == ["a/b/y.idl", "a/x.idl"]
+    assert vcs.get_tracked_files(["**/*.idl"]) == ["a/b/y.idl", "a/x.idl", "w.idl"]
     assert vcs.get_tracked_files(["a/*.idl", "**/z.txt"]) == ["a/b/z.txt", "a/x.idl"]
     assert vcs.get_tracked_files(["**/*.missing"]) == []
     assert vcs.get_tracked_files([]) == []
@@ -43,10 +43,10 @@ def test_get_tracked_files(repo):
             vcs.get_tracked_files([pattern])
 
     (Path(repo.dir) / "a/x.idl").unlink()
-    assert vcs.get_tracked_files(["**/*.idl"]) == ["a/b/y.idl"]
+    assert vcs.get_tracked_files(["**/*.idl"]) == ["a/b/y.idl", "w.idl"]
 
     with vcs:
-        assert vcs.get_tracked_files(["**/*.idl"]) == ["a/b/y.idl"]
+        assert vcs.get_tracked_files(["**/*.idl"]) == ["a/b/y.idl", "w.idl"]
         assert vcs.get_tracked_files(["**/*.missing"]) == []
 
 
