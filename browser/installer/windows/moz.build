@@ -98,24 +98,25 @@ if CONFIG["MAKENSISU"]:
         f"--makensis={CONFIG['MAKENSISU']}",
     ] + [f"--makensis-flag={f}" for f in CONFIG["MAKENSISU_FLAGS"].split()]
 
-    GeneratedFile(
-        "helper.exe",
-        script="/python/mozbuild/mozbuild/action/nsis_build.py",
-        entry_point="generate",
-        extra_deps=["!nsis-stage.stamp"],
-        flags=nsis_build_flags + ["--nsi=uninstaller.nsi"],
-    )
-    FINAL_TARGET_FILES.uninstall += ["!helper.exe"]
-
-    if CONFIG["MOZ_MAINTENANCE_SERVICE"]:
+    if not CONFIG["MOZ_ARTIFACT_BUILDS"]:
         GeneratedFile(
-            "maintenanceservice_installer.exe",
+            "helper.exe",
             script="/python/mozbuild/mozbuild/action/nsis_build.py",
             entry_point="generate",
             extra_deps=["!nsis-stage.stamp"],
-            flags=nsis_build_flags + ["--nsi=maintenanceservice_installer.nsi"],
+            flags=nsis_build_flags + ["--nsi=uninstaller.nsi"],
         )
-        FINAL_TARGET_FILES += ["!maintenanceservice_installer.exe"]
+        FINAL_TARGET_FILES.uninstall += ["!helper.exe"]
+
+        if CONFIG["MOZ_MAINTENANCE_SERVICE"]:
+            GeneratedFile(
+                "maintenanceservice_installer.exe",
+                script="/python/mozbuild/mozbuild/action/nsis_build.py",
+                entry_point="generate",
+                extra_deps=["!nsis-stage.stamp"],
+                flags=nsis_build_flags + ["--nsi=maintenanceservice_installer.nsi"],
+            )
+            FINAL_TARGET_FILES += ["!maintenanceservice_installer.exe"]
 
     if CONFIG["ENABLE_TESTS"] and CONFIG["MOZ_STUB_INSTALLER"]:
         GeneratedFile(
