@@ -33,6 +33,7 @@ def _lint_crate(tmpdir, stdout, config=None, files=None, fix=False):
             for name in ("crate", "other", "root")
         ],
         "resolve": {"nodes": [], "root": "root"},
+        "workspace_root": root,
     }
     included = [os.path.join(root, name, "lib.rs") for name in ("crate", "other")]
     with mock.patch.object(
@@ -243,6 +244,7 @@ def test_fixed_counter_uses_build_finished_message(tmpdir):
                 mock.MagicMock(),
                 True,
                 str(tmpdir),
+                str(tmpdir),
                 results,
             )
         return results["fixed"]
@@ -251,39 +253,66 @@ def test_fixed_counter_uses_build_finished_message(tmpdir):
     assert run_with(BUILD_FINISHED_FAILED) == 0
 
 
-def test_matches_paths_across_separators(tmpdir):
+def _warning(root, file_name, line, label_file=None):
     import json
+    import os
+
+    def span(file_name, line, is_primary):
+        return {
+            "file_name": file_name,
+            "line_start": line,
+            "line_end": line,
+            "column_start": 1,
+            "is_primary": is_primary,
+        }
+
+    spans = [span(file_name, line, True)]
+    if label_file:
+        spans.insert(0, span(label_file, 9, False))
+    return json.dumps({
+        "reason": "compiler-message",
+        "target": {"src_path": os.path.join(root, "crate", "lib.rs")},
+        "message": {
+            "level": "warning",
+            "code": {"code": "clippy::needless_return"},
+            "spans": spans,
+            "message": "unneeded `return` statement",
+            "rendered": "warning: unneeded `return` statement",
+        },
+    })
+
+
+def test_matches_paths_across_separators(tmpdir):
     import os
 
     import mozpack.path as mozpath
 
     root = str(tmpdir)
-    src_path = os.path.join(root, "crate", "lib.rs")
-    message = {
-        "reason": "compiler-message",
-        "target": {"src_path": src_path},
-        "message": {
-            "level": "warning",
-            "code": {"code": "clippy::needless_return"},
-            "spans": [
-                {
-                    "file_name": "crate/lib.rs",
-                    "line_start": 1,
-                    "line_end": 1,
-                    "column_start": 1,
-                }
-            ],
-            "message": "unneeded `return` statement",
-            "rendered": "warning: unneeded `return` statement",
-        },
-    }
     results, _ = _lint_crate(
         tmpdir,
-        json.dumps(message) + "\n" + BUILD_FINISHED_OK,
+        _warning(root, "crate/lib.rs", 1) + "\n" + BUILD_FINISHED_OK,
         files=[mozpath.normsep(os.path.join(root, "crate")) + os.sep + "lib.rs"],
     )
 
     assert [r.lineno for r in results["results"]] == [1]
+
+
+def test_matches_paths_by_span(tmpdir):
+    import os
+
+    root = str(tmpdir)
+    results, _ = _lint_crate(
+        tmpdir,
+        "\n".join([
+            _warning(root, "crate/linted.rs", 1),
+            _warning(root, "crate/lib.rs", 2),
+            _warning(root, "crate/linted.rs", 3, label_file="crate/lib.rs"),
+            BUILD_FINISHED_OK,
+        ]),
+        files=[os.path.join(root, "crate", "linted.rs")],
+    )
+
+    assert [r.lineno for r in results["results"]] == [1, 3]
 
 
 def _metadata(root, packages, root_package):

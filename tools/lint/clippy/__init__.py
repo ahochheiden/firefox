@@ -66,10 +66,12 @@ def handle_clippy_msg(config, line, log, base_path, files, lint_results):
                     log.debug(f"Skipping the summary line {detail} for file {p}")
                     return
 
-                l = detail["spans"][0]
-                if files and not in_sorted_list(files, mozpath.normsep(p)):
-                    return
+                l = next(
+                    (s for s in detail["spans"] if s["is_primary"]), detail["spans"][0]
+                )
                 p = os.path.join(base_path, l["file_name"])
+                if files and not in_sorted_list(files, _path_key(p)):
+                    return
                 line = l["line_start"]
                 res = {
                     "path": p,
@@ -180,7 +182,7 @@ def lint(paths, config, log, root, fix=None, **lintargs):
         "fixed": 0,
     }
 
-    files = sorted(mozpath.normsep(p) for p in expand_exclusions(paths, config, root))
+    files = sorted(_path_key(p) for p in expand_exclusions(paths, config, root))
     if not files:
         return lint_results
     metadata = cargo_metadata(log, root)
@@ -205,11 +207,20 @@ def lint(paths, config, log, root, fix=None, **lintargs):
     # --keep-going lets cargo check independent crates even after one fails,
     # so a single broken crate doesn't hide warnings in everything downstream.
     cargo_args.extend(["--bins", "--no-deps", "--keep-going", "--message-format=json"])
-    run_clippy(cargo_args, files, config, log, fix, root, lint_results)
+    run_clippy(
+        cargo_args,
+        files,
+        config,
+        log,
+        fix,
+        root,
+        metadata["workspace_root"],
+        lint_results,
+    )
     return lint_results
 
 
-def run_clippy(cargo_args, paths, config, log, fix, root, lint_results):
+def run_clippy(cargo_args, paths, config, log, fix, root, workspace_root, lint_results):
     """
     Run `./mach cargo` with the given arguments and collect clippy's messages.
 
@@ -238,7 +249,7 @@ def run_clippy(cargo_args, paths, config, log, fix, root, lint_results):
     )
     check_clippy_ran(completed_proc, log)
     for l in completed_proc.stdout.splitlines():
-        handle_clippy_msg(config, l, log, root, paths, lint_results)
+        handle_clippy_msg(config, l, log, workspace_root, paths, lint_results)
 
     if fix and build_succeeded(completed_proc):
         lint_results["fixed"] += 1
