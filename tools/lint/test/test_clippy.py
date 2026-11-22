@@ -125,11 +125,11 @@ def test_cargo_metadata(tmpdir):
         run_with("error: no such command\n")
 
 
-def test_invocation_keeps_going_and_demotes_dwarnings(tmpdir):
+def test_invocation_keeps_going_and_caps_lints(tmpdir):
     """The clippy invocation inherits MOZ_RUST_DEFAULT_FLAGS and therefore
     `-Dwarnings`, which would promote any clippy warning to a hard error and
-    stop cargo at the first offending crate. Make sure mozlint demotes that
-    back to warn level via extra_rustflags and asks cargo to --keep-going so
+    stop cargo at the first offending crate. Make sure mozlint caps the lints
+    at warn level via extra_rustflags and asks cargo to --keep-going so
     a single failing crate cannot hide warnings in everything downstream.
     """
     config = {"warn": ["needless_return", "items_after_statements"], "deny": []}
@@ -142,21 +142,28 @@ def test_invocation_keeps_going_and_demotes_dwarnings(tmpdir):
         )
     )
 
-    rustflags = captured["env"].get("extra_rustflags", "")
-    tokens = rustflags.split()
-    # `-W warnings` must appear, and must come before any clippy-specific -W
-    # so that the last `-W/-D` for a clippy lint group still wins. The intent
-    # is to override a leading `-Dwarnings` from MOZ_RUST_DEFAULT_FLAGS only.
-    assert "warnings" in tokens, (
-        f"expected -W warnings in extra_rustflags, got: {rustflags!r}"
+    assert captured["env"]["extra_rustflags"] == (
+        "--cap-lints warn -W clippy::needless_return -W clippy::items_after_statements"
     )
-    w_warnings_idx = tokens.index("warnings")
-    assert tokens[w_warnings_idx - 1] == "-W", (
-        f"expected `-W warnings` (got token before 'warnings' = {tokens[w_warnings_idx - 1]!r})"
-    )
-    # The lints from clippy.yml must still be passed through.
-    assert "clippy::needless_return" in tokens
-    assert "clippy::items_after_statements" in tokens
+
+
+def test_deny_reports_errors(tmpdir):
+    root = str(tmpdir)
+    stdout = _warning(root, "crate/lib.rs", 1) + "\n" + BUILD_FINISHED_OK
+
+    results, _ = _lint_crate(tmpdir, stdout, config={"deny": ["needless_return"]})
+    assert [r.level for r in results["results"]] == ["error"]
+
+    results, _ = _lint_crate(tmpdir, stdout, config={"deny": ["other_lint"]})
+    assert [r.level for r in results["results"]] == ["warning"]
+
+
+def test_deny_rejects_groups():
+    import clippy
+
+    assert list(clippy.CLIPPY_GROUPS) == sorted(clippy.CLIPPY_GROUPS)
+    with pytest.raises(ValueError, match="`correctness` is a lint group"):
+        clippy.get_clippy_driver_flags({"deny": ["correctness"]})
 
 
 def test_driver_flags_warn_allow_deny_ordering():

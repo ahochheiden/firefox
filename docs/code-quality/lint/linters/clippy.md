@@ -49,6 +49,10 @@ deny:
     - some_critical_lint
 ```
 
+`deny` takes single lints, not lint groups. A result for a lint under `deny` is
+reported as an error. Every other result is a warning, including the ones for
+lints that a crate denies in its own source.
+
 The full list of available lints is at <https://rust-lang.github.io/rust-clippy/master/>.
 
 ## Sources

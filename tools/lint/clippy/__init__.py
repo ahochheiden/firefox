@@ -17,6 +17,18 @@ from mozlint import result
 from mozlint.pathutils import expand_exclusions
 
 CLIPPY_FIX_ARGS = ("--fix", "--allow-no-vcs")
+CLIPPY_GROUPS = (
+    "all",
+    "cargo",
+    "complexity",
+    "correctness",
+    "nursery",
+    "pedantic",
+    "perf",
+    "restriction",
+    "style",
+    "suspicious",
+)
 
 
 def get_clippy_driver_flags(config):
@@ -30,6 +42,11 @@ def get_clippy_driver_flags(config):
     for lint in config.get("allow", []):
         flags.extend(["-A", f"clippy::{lint}"])
     for lint in config.get("deny", []):
+        if lint in CLIPPY_GROUPS:
+            raise ValueError(
+                f"`deny` in clippy.yml takes single lints, and `{lint}` is a lint "
+                "group."
+            )
         flags.extend(["-D", f"clippy::{lint}"])
     return flags
 
@@ -73,14 +90,16 @@ def handle_clippy_msg(config, line, log, base_path, files, lint_results):
                 if files and not in_sorted_list(files, _path_key(p)):
                     return
                 line = l["line_start"]
+                rule = detail["code"]["code"]
+                denied = rule in (f"clippy::{lint}" for lint in config.get("deny", []))
                 res = {
                     "path": p,
-                    "level": detail["level"],
+                    "level": "error" if denied else detail["level"],
                     "lineno": line,
                     "column": l["column_start"],
                     "message": detail["message"],
                     "hint": detail["rendered"],
-                    "rule": detail["code"]["code"],
+                    "rule": rule,
                     "lineoffset": l["line_end"] - l["line_start"],
                 }
                 log.debug(f"Identified an issue in {p}:{line}")
@@ -230,13 +249,12 @@ def run_clippy(cargo_args, paths, config, log, fix, root, workspace_root, lint_r
     # sources), so we need to run `./mach cargo` instead of `cargo` directly.
     clippy_args = [sys.executable, root + "/mach", "--log-no-times", "cargo"]
     clippy_args.extend(cargo_args)
-    # MOZ_RUST_DEFAULT_FLAGS sets `-Dwarnings` (warnings-as-errors), which
-    # promotes any clippy warning to a hard error and stops cargo at the first
-    # offending crate. For linting we want to surface every warning across
-    # every included crate, so demote it back to warn-level (last `-W/-D` wins
-    # for the same lint group, and extra_rustflags is appended after the
-    # defaults).
-    flags = ["-W", "warnings"] + get_clippy_driver_flags(config)
+    # MOZ_RUST_DEFAULT_FLAGS sets `-Dwarnings` (warnings-as-errors), and a
+    # crate can deny lints in its own source. Both promote a clippy warning to
+    # a hard error, which stops cargo from checking the crates that depend on
+    # the offending one. For linting we want to surface every warning across
+    # every included crate, so cap every lint at warn.
+    flags = ["--cap-lints", "warn"] + get_clippy_driver_flags(config)
     env = os.environ.copy()
     env["extra_rustflags"] = " ".join(flags)
     log.debug("Run clippy with = {}".format(" ".join(clippy_args)))
