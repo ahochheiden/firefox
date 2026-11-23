@@ -37,7 +37,9 @@ section in the {searchfox}`clippy.yml <tools/lint/clippy.yml>` file.
 Every crate under `include` that the build compiles is checked on each run,
 whichever paths are linted. Only the results in the linted files are reported,
 so results in files the build generates are not. `--fix` only checks the crates
-of the linted paths, and cargo applies the fixes to the whole crate.
+of the linted paths, and cargo applies the fixes to the whole crate. It checks
+every crate again when the linted paths belong to other crates than in the last
+`--fix` run.
 
 To enable additional clippy rules beyond the defaults, add them to the
 `warn` or `deny` lists in [clippy.yml](https://searchfox.org/mozilla-central/source/tools/lint/clippy.yml):

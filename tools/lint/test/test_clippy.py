@@ -105,6 +105,26 @@ def test_invocation_fix_selects_linted_packages(tmpdir):
     ]
 
 
+def test_invocation_fix_rechecks_other_selections(tmpdir):
+    import os
+    import re
+
+    def rustflags(package):
+        _, captured = _lint_crate(
+            tmpdir,
+            BUILD_FINISHED_OK,
+            files=[os.path.join(str(tmpdir), package, "lib.rs")],
+            fix=True,
+        )
+        return captured["env"]["extra_rustflags"]
+
+    flags = re.compile(r"--cap-lints warn --cfg=mach_clippy_fix_[0-9a-f]{8}")
+    assert flags.fullmatch(rustflags("crate"))
+    assert flags.fullmatch(rustflags("other"))
+    assert rustflags("crate") == rustflags("crate")
+    assert rustflags("crate") != rustflags("other")
+
+
 def test_invocation_skips_unbuilt_paths(tmpdir):
     import os
 

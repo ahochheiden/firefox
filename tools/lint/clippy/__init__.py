@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import zlib
 
 import mozpack.path as mozpath
 from mozbuild.base import MozbuildObject
@@ -258,8 +259,12 @@ def run_clippy(cargo_args, paths, config, log, fix, root, workspace_root, lint_r
     # lint levels as its own arguments.
     cap = ["--cap-lints", "warn"]
     clippy_args.extend(["--", *cap, *get_clippy_driver_flags(config)])
+    rustflags = [*cap]
+    if fix:
+        selection = zlib.crc32(" ".join(cargo_args).encode())
+        rustflags.append(f"--cfg=mach_clippy_fix_{selection:08x}")
     env = os.environ.copy()
-    env["extra_rustflags"] = " ".join(cap)
+    env["extra_rustflags"] = " ".join(rustflags)
     log.debug("Run clippy with = {}".format(" ".join(clippy_args)))
     completed_proc = subprocess.run(
         clippy_args,
