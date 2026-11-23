@@ -76,6 +76,9 @@ def test_invocation_selects_packages(tmpdir):
         "--no-deps",
         "--keep-going",
         "--message-format=json",
+        "--",
+        "--cap-lints",
+        "warn",
     ]
 
 
@@ -96,6 +99,9 @@ def test_invocation_fix_selects_linted_packages(tmpdir):
         "--no-deps",
         "--keep-going",
         "--message-format=json",
+        "--",
+        "--cap-lints",
+        "warn",
     ]
 
 
@@ -129,8 +135,9 @@ def test_invocation_keeps_going_and_caps_lints(tmpdir):
     """The clippy invocation inherits MOZ_RUST_DEFAULT_FLAGS and therefore
     `-Dwarnings`, which would promote any clippy warning to a hard error and
     stop cargo at the first offending crate. Make sure mozlint caps the lints
-    at warn level via extra_rustflags and asks cargo to --keep-going so
-    a single failing crate cannot hide warnings in everything downstream.
+    at warn level via extra_rustflags and clippy-driver's own arguments, and
+    asks cargo to --keep-going so a single failing crate cannot hide warnings
+    in everything downstream.
     """
     config = {"warn": ["needless_return", "items_after_statements"], "deny": []}
     _, captured = _lint_crate(tmpdir, BUILD_FINISHED_OK, config=config)
@@ -142,9 +149,16 @@ def test_invocation_keeps_going_and_caps_lints(tmpdir):
         )
     )
 
-    assert captured["env"]["extra_rustflags"] == (
-        "--cap-lints warn -W clippy::needless_return -W clippy::items_after_statements"
-    )
+    assert captured["env"]["extra_rustflags"] == "--cap-lints warn"
+    assert captured["args"][captured["args"].index("--", 6) :] == [
+        "--",
+        "--cap-lints",
+        "warn",
+        "-W",
+        "clippy::needless_return",
+        "-W",
+        "clippy::items_after_statements",
+    ]
 
 
 def test_deny_reports_errors(tmpdir):

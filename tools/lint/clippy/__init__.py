@@ -253,10 +253,13 @@ def run_clippy(cargo_args, paths, config, log, fix, root, workspace_root, lint_r
     # crate can deny lints in its own source. Both promote a clippy warning to
     # a hard error, which stops cargo from checking the crates that depend on
     # the offending one. For linting we want to surface every warning across
-    # every included crate, so cap every lint at warn.
-    flags = ["--cap-lints", "warn"] + get_clippy_driver_flags(config)
+    # every included crate, so cap every lint at warn. RUSTFLAGS do not reach
+    # build scripts and proc macros, so clippy-driver gets the cap and the
+    # lint levels as its own arguments.
+    cap = ["--cap-lints", "warn"]
+    clippy_args.extend(["--", *cap, *get_clippy_driver_flags(config)])
     env = os.environ.copy()
-    env["extra_rustflags"] = " ".join(flags)
+    env["extra_rustflags"] = " ".join(cap)
     log.debug("Run clippy with = {}".format(" ".join(clippy_args)))
     completed_proc = subprocess.run(
         clippy_args,
