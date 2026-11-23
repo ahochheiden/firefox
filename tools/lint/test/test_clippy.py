@@ -315,6 +315,21 @@ def test_matches_paths_by_span(tmpdir):
     assert [r.lineno for r in results["results"]] == [1, 3]
 
 
+def test_reports_duplicates_once(tmpdir):
+    root = str(tmpdir)
+    results, _ = _lint_crate(
+        tmpdir,
+        "\n".join([
+            _warning(root, "crate/lib.rs", 1),
+            _warning(root, "crate/lib.rs", 1, label_file="crate/lib.rs"),
+            _warning(root, "crate/lib.rs", 2),
+            BUILD_FINISHED_OK,
+        ]),
+    )
+
+    assert [r.lineno for r in results["results"]] == [1, 2]
+
+
 def _metadata(root, packages, root_package):
     import os
 

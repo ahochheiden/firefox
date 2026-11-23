@@ -250,6 +250,11 @@ def run_clippy(cargo_args, paths, config, log, fix, root, workspace_root, lint_r
     check_clippy_ran(completed_proc, log)
     for l in completed_proc.stdout.splitlines():
         handle_clippy_msg(config, l, log, workspace_root, paths, lint_results)
+    unique = {
+        (r.path, r.lineno, r.column, r.rule, r.message): r
+        for r in lint_results["results"]
+    }
+    lint_results["results"] = list(unique.values())
 
     if fix and build_succeeded(completed_proc):
         lint_results["fixed"] += 1
