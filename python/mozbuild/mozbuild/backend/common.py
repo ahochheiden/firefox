@@ -51,6 +51,7 @@ from mozbuild.frontend.reader import SandboxValidationError
 from mozbuild.licenses import LicenseCollection, LicenseError
 from mozbuild.rust_commands import (
     CARGO_SPEC_FILES,
+    CARGO_SPECS_INDEX,
     RUST_EXCLUDED_FLAG_CATEGORIES,
     CargoCommand,
     cargo_spec,
@@ -648,10 +649,15 @@ class CommonBackend(BuildBackend):
             write_l10n_manifest(manifest, pathlib.Path(topobjdir, "l10n-manifest.json"))
 
         test_crates = set()
+        specs = []
         for path, command in self._rust_commands():
             self._write_rust_command(path, command)
+            specs.append(mozpath.relpath(path, topobjdir))
             if command.kind == "test":
                 test_crates.update(command.names)
+
+        with self._write_file(mozpath.join(topobjdir, CARGO_SPECS_INDEX)) as fh:
+            json.dump({"specs": sorted(specs)}, fh, sort_keys=True, indent=2)
 
         with self._write_file(mozpath.join(topobjdir, "rust-tests.json")) as fh:
             json.dump({"crates": sorted(test_crates)}, fh, sort_keys=True, indent=2)

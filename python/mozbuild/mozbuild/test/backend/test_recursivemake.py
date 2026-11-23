@@ -1520,6 +1520,13 @@ class TestRecursiveMakeBackend(BackendTester):
             edge["rustflags"], ["-C", "link-arg=-Wl,-Xlink=-force:unresolved"]
         )
 
+    def test_cargo_specs_index(self):
+        env = self._consume("rust-library-flags", RecursiveMakeBackend)
+        self.assertEqual(
+            self._cargo_spec(env, "cargo-specs.json"),
+            {"specs": [".cargo-library-spec.json", ".cargo-tests-spec.json"]},
+        )
+
     def test_rust_tests_index(self):
         env = self._consume("rust-library-flags", RecursiveMakeBackend)
         self.assertEqual(

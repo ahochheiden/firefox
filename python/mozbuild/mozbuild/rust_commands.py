@@ -147,6 +147,7 @@ CARGO_SPEC_FILES = {
     "host-program": ".cargo-host-program-spec.json",
     "test": ".cargo-tests-spec.json",
 }
+CARGO_SPECS_INDEX = "cargo-specs.json"
 
 # The Cargo environment adds its own LTO and PGO flags around the computed
 # flags, and Cargo host builds never received `NSPR_CFLAGS`, so these categories
