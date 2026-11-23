@@ -244,8 +244,10 @@ class CommandAction(argparse.Action):
             # extra, but also puts '--' there. We don't want to pass it down
             # to the command handler. Note that if multiple '--' are on the
             # command line, only the first one is removed, so that subsequent
-            # ones are passed down.
-            if "--" in extra:
+            # ones are passed down. parse_known_args already removes a '--'
+            # that directly follows a positional argument, which leaves fewer
+            # of them in extra than on the command line.
+            if "--" in extra and extra.count("--") == args.count("--"):
                 extra.remove("--")
 
             # Commands with argparse.REMAINDER arguments used to force the

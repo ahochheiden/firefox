@@ -58,6 +58,20 @@ cmd_bar = cmd_bar --baz
         assert_bar_baz(["baz"])
         assert_bar_baz(["cmd_bar"])
 
+    def test_remainder_separators(self):
+        def remainder(argv):
+            _, stdout, _ = self._run_mach(
+                ["cmd_remainder", "name", *argv], provider_files=Path("basic.py")
+            )
+            return stdout.strip()
+
+        self.assertEqual(remainder(["--", "a", "-b"]), "['a', '-b']")
+        self.assertEqual(remainder(["--", "a", "--", "-b"]), "['a', '--', '-b']")
+        self.assertEqual(remainder(["-a", "--", "-b"]), "['-a', '-b']")
+        self.assertEqual(
+            remainder(["-a", "--", "b", "--", "c"]), "['-a', 'b', '--', 'c']"
+        )
+
     def test_custom_parser_extra_args_passthrough(self):
         """Extra args captured by a custom parser's parse_known_args override
         must not be clobbered by the dispatcher's REMAINDER handling."""
