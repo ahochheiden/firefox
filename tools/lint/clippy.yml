@@ -77,8 +77,6 @@ clippy:
         - testing/mozbase/rust/mozrunner/
         - testing/mozbase/rust/mozversion/
         - testing/webdriver/
-        - third_party/rust/mp4parse/
-        - third_party/rust/mp4parse_capi/
         - toolkit/components/cascade_bloom_filter/
         - toolkit/components/content-classifier/content_classifier_engine/
         # - toolkit/components/dap/ffi/
