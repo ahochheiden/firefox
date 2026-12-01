@@ -2632,6 +2632,7 @@ class RecursiveMakeBackend(MakeBackend):
         webidls,
         expected_build_output_files,
         global_define_files,
+        test_sources,
     ):
         include_dir = mozpath.join(self.environment.topobjdir, "dist", "include")
         for f in expected_build_output_files:
@@ -2645,10 +2646,6 @@ class RecursiveMakeBackend(MakeBackend):
         mk.add_statement(
             "nonstatic_webidl_files := %s"
             % " ".join(sorted(webidls.all_non_static_basenames()))
-        )
-        mk.add_statement(
-            "test_sources := %s"
-            % " ".join(sorted("%sBinding.cpp" % s for s in webidls.all_test_stems()))
         )
 
         # Add rules to preprocess bindings.
@@ -2690,8 +2687,12 @@ class RecursiveMakeBackend(MakeBackend):
             backend_file.write(f"CPPSRCS += {f}\n")
         backend_file.write("CPPSRCS += $(unified_binding_cpp_files)\n")
 
-        # Add the test directory to the compile graph.
-        if self.environment.substs.get("ENABLE_TESTS"):
+        if test_sources:
+            test_backend_file = self._backend_files[mozpath.join(bindings_dir, "test")]
+            for f in test_sources:
+                test_backend_file.write(f"CPPSRCS += ../{f}\n")
+
+            # Add the test directory to the compile graph.
             self._compile_graph[
                 mozpath.join(
                     mozpath.relpath(bindings_dir, self.environment.topobjdir),
