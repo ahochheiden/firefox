@@ -1351,15 +1351,11 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(export_dirs, ["export_dirs := \n"])
 
     def test_webidl_build_writes_cppsrcs(self):
-        """Ensure _handle_webidl_build writes the unified variable into
-        webidlsrcs.mk and CPPSRCS lines into dom/bindings/backend.mk, so that
-        dom/bindings/Makefile.in no longer needs to declare them."""
         env = self._get_environment("stub0")
         backend = RecursiveMakeBackend(env)
 
         bindings_dir = mozpath.join(env.topobjdir, "dom", "bindings")
         test_dir = mozpath.join(bindings_dir, "test")
-        os.makedirs(bindings_dir, exist_ok=True)
 
         class FakeWebIDLCollection:
             srcdir = mozpath.join(env.topsrcdir, "dom", "bindings")
@@ -1371,7 +1367,7 @@ class TestRecursiveMakeBackend(BackendTester):
                 return ["GeneratedFooBinding.cpp"]
 
             def all_preprocessed_sources(self):
-                return []
+                return [mozpath.join(env.topsrcdir, "dom", "webidl", "Node.webidl")]
 
         unified_source_mapping = [
             ("UnifiedBindings0.cpp", ["FooBinding.cpp", "BarBinding.cpp"]),
@@ -1388,20 +1384,32 @@ class TestRecursiveMakeBackend(BackendTester):
             test_sources=["TestBarBinding.cpp", "TestFooBinding.cpp"],
         )
 
-        with open(mozpath.join(bindings_dir, "webidlsrcs.mk")) as fh:
-            webidlsrcs_contents = fh.read()
-        self.assertIn(
-            "unified_binding_cpp_files := UnifiedBindings0.cpp",
-            webidlsrcs_contents,
-        )
-        self.assertNotIn("CPPSRCS", webidlsrcs_contents)
-        self.assertNotIn("globalgen_sources", webidlsrcs_contents)
-        self.assertNotIn("test_sources", webidlsrcs_contents)
+        self.assertFalse(os.path.exists(mozpath.join(bindings_dir, "webidlsrcs.mk")))
 
         backend_file = backend._backend_files[bindings_dir]
-        backend_mk_contents = backend_file.fh.getvalue().decode("utf-8")
-        self.assertIn("CPPSRCS += RegisterBindings.cpp", backend_mk_contents)
-        self.assertIn("CPPSRCS += $(unified_binding_cpp_files)", backend_mk_contents)
+        self.assertEqual(
+            backend_file.fh.getvalue().decode("utf-8").splitlines()[2:],
+            [
+                "nonstatic_webidl_files := GeneratedFooBinding.cpp",
+                f"Node.webidl: {env.topsrcdir}/dom/webidl/Node.webidl backend.mk "
+                "Makefile $(DEPTH)/config/autoconf.mk $(topsrcdir)/config/config.mk",
+                "\t$(RM) $@",
+                "\t$(call py_action,preprocessor $@,$(DEFINES) $(ACDEFINES) $< -o $@)",
+                "",
+                "# We build files in 'unified' mode by including several files",
+                "# together into a single source file.  This cuts down on",
+                "# compilation times and debug information size.",
+                "unified_binding_cpp_files := UnifiedBindings0.cpp",
+                "",
+                '# Make sometimes gets confused between "foo" and "$(CURDIR)/foo".',
+                "# Help it out by explicitly specifiying dependencies.",
+                "all_absolute_unified_files := \\",
+                "  $(addprefix $(CURDIR)/,$(unified_binding_cpp_files))",
+                "$(all_absolute_unified_files): $(CURDIR)/%: %",
+                "CPPSRCS += RegisterBindings.cpp",
+                "CPPSRCS += $(unified_binding_cpp_files)",
+            ],
+        )
 
         test_backend_file = backend._backend_files[test_dir]
         self.assertEqual(
