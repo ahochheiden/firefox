@@ -11,3 +11,5 @@ def SharedLibrary(name):
 SharedLibrary("lib")
 
 RCFILE = "lib.rc"
+
+LIBRARY_DEFINES["BAR"] = True

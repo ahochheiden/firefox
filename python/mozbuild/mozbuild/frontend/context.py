@@ -590,6 +590,11 @@ class CompileFlags(TargetCompileFlags):
     def __init__(self, context):
         main_src_dir = mozpath.dirname(context.main_path)
         self._context = context
+        rc = (
+            ("RCFLAGS",)
+            if context.config.substs.get("MOZ_WIDGET_TOOLKIT") == "windows"
+            else ()
+        )
 
         self.flag_variables = (
             (
@@ -613,18 +618,18 @@ class CompileFlags(TargetCompileFlags):
                 context.config.substs.get("MOZ_HARDENING_CFLAGS"),
                 ("CXXFLAGS", "CFLAGS", "CXX_LDFLAGS", "C_LDFLAGS"),
             ),
-            ("DEFINES", None, ("CXXFLAGS", "CFLAGS")),
-            ("LIBRARY_DEFINES", None, ("CXXFLAGS", "CFLAGS")),
+            ("DEFINES", None, ("CXXFLAGS", "CFLAGS", *rc)),
+            ("LIBRARY_DEFINES", None, ("CXXFLAGS", "CFLAGS", *rc)),
             (
                 "BASE_INCLUDES",
                 ["-I%s" % main_src_dir, "-I%s" % context.objdir],
-                ("CXXFLAGS", "CFLAGS"),
+                ("CXXFLAGS", "CFLAGS", *rc),
             ),
-            ("LOCAL_INCLUDES", None, ("CXXFLAGS", "CFLAGS")),
+            ("LOCAL_INCLUDES", None, ("CXXFLAGS", "CFLAGS", *rc)),
             (
                 "EXTRA_INCLUDES",
                 ["-I%s/dist/include" % context.config.topobjdir],
-                ("CXXFLAGS", "CFLAGS"),
+                ("CXXFLAGS", "CFLAGS", *rc),
             ),
             (
                 "OS_INCLUDES",

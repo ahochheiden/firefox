@@ -18,3 +18,7 @@ Program("prog")
 SimplePrograms(["no_manifest", "with_manifest"])
 
 RCINCLUDE = "prog.rc"
+
+DEFINES["FOO"] = True
+
+LOCAL_INCLUDES += ["../library"]
