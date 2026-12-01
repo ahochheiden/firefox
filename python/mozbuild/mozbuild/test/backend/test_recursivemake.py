@@ -2164,6 +2164,18 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertNotIn("-I/obj/nspr", edge["computed_host_cflags"])
         self.assertNotIn("-I/obj/nspr", edge["computed_host_cxxflags"])
 
+    def test_rust_library_command_spec_computed_flags_host_cppflags(self):
+        env = self._get_environment(
+            "rust-library-flags", substs={"HOST_CPPFLAGS": ["-DHOSTPP"]}
+        )
+        self._consume("rust-library-flags", RecursiveMakeBackend, env=env)
+
+        edge = self._cargo_spec(env, ".cargo-library-spec.json")["edge"]
+
+        self.assertIn("-DMOZ_RUST_SPEC_HOST_CFLAG", edge["computed_host_cflags"])
+        self.assertNotIn("-DHOSTPP", edge["computed_host_cflags"])
+        self.assertNotIn("-DHOSTPP", edge["computed_host_cxxflags"])
+
     def test_rust_library_command_spec_computed_flags_lto(self):
         self._assert_rust_library_spec_flags({
             "MOZ_LTO_CFLAGS": ["-flto=thin"],

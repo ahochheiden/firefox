@@ -351,6 +351,11 @@ class HostCompileFlags(BaseCompileFlags):
 
         self.flag_variables = (
             (
+                "HOST_CPPFLAGS",
+                context.config.substs.get("HOST_CPPFLAGS"),
+                ("HOST_CFLAGS", "HOST_CXXFLAGS"),
+            ),
+            (
                 "HOST_CXXFLAGS",
                 context.config.substs.get("HOST_CXXFLAGS"),
                 ("HOST_CXXFLAGS",),
