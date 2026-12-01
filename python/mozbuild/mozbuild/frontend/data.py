@@ -534,6 +534,12 @@ class BaseProgram(Linkable):
     def name(self):
         return self.program
 
+    @property
+    def c_only_link(self):
+        """Whether the C compiler driver links the program, and not the C++
+        one."""
+        return not self.cxx_link and not self.config.substs.get("BIN_SUFFIX")
+
     def _pdb_link_flags(self, linked_dir):
         substs = self.config.substs
         if substs.get("OS_ARCH") != "WINNT":
