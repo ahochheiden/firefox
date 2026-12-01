@@ -2,12 +2,16 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-import mozpack.path as mozpath
 from mozshellutil import quote as shell_quote
 
 from mozbuild.frontend.data import GeneratedFile
 
-from .common import CommonBackend
+from .common import (
+    CommonBackend,
+    file_generate_args,
+    generated_file_is_built,
+    generated_file_tracking_paths,
+)
 
 
 class MakeBackend(CommonBackend):
@@ -48,19 +52,7 @@ class MakeBackend(CommonBackend):
                 )
 
         first_output = outputs[0]
-        dep_file = mozpath.join(
-            mozpath.dirname(first_output),
-            "$(MDDEPDIR)",
-            "%s.pp" % mozpath.basename(first_output),
-        )
-        # The stub target file needs to go in MDDEPDIR so that it doesn't
-        # get written into generated Android resource directories, breaking
-        # Gradle tooling and/or polluting the Android packages.
-        stub_file = mozpath.join(
-            mozpath.dirname(first_output),
-            "$(MDDEPDIR)",
-            "%s.stub" % mozpath.basename(first_output),
-        )
+        dep_file, stub_file = generated_file_tracking_paths(first_output, "$(MDDEPDIR)")
 
         if obj.inputs:
             inputs = [
@@ -86,14 +78,7 @@ class MakeBackend(CommonBackend):
         ret = []
 
         if obj.script:
-            # If we are doing an artifact build, we don't run compiler, so
-            # we can skip generated files that are needed during compile,
-            # or let the rule run as the result of something depending on
-            # it.
-            if (
-                not (obj.required_before_compile or obj.required_during_compile)
-                or not self.environment.is_artifact_build
-            ):
+            if generated_file_is_built(obj, self.environment.is_artifact_build):
                 if tier and not needs_AB_rCD:
                     # Android localized resources have special Makefile
                     # handling.
@@ -110,36 +95,36 @@ class MakeBackend(CommonBackend):
                 ret.append("%s: %s ;" % (output, stub_file))
             ret.append("EXTRA_MDDEPEND_FILES += %s" % dep_file)
 
-            formatted_flags = []
-            for flag in obj.flags:
-                quoted_flag = shell_quote(flag)
-                formatted_flag = quoted_flag.replace(",", "$(comma)")
-                formatted_flags.append(f" {formatted_flag}")
+            args = file_generate_args(
+                obj,
+                first_output,
+                dep_file,
+                stub_file,
+                inputs,
+                [shell_quote(flag).replace(",", "$(comma)") for flag in obj.flags],
+                "$(AB_CD)",
+            )
 
             ret.append(
                 (
                     """{stub}: {script}{inputs}{extra_deps}{backend}{force}
 \t$(REPORT_BUILD)
-\t$(call py_action,file_generate {output},{locale}{script} """  # wrap for E501
-                    """{method} {output} {dep_file} {stub}{inputs}{flags})
+\t$(call py_action,file_generate {output},{args})
 \t@$(TOUCH) $@
 """
                 ).format(
                     stub=stub_file,
                     output=first_output,
-                    dep_file=dep_file,
                     inputs=" " + " ".join(inputs) if inputs else "",
                     extra_deps=" " + " ".join(extra_deps) if extra_deps else "",
-                    flags="".join(formatted_flags),
                     backend=" " + extra_dependencies if extra_dependencies else "",
                     # Locale repacks repack multiple locales from a single configured objdir,
                     # so standard mtime dependencies won't work properly when the build is re-run
                     # with a different locale as input. IS_LANGUAGE_REPACK will reliably be set
                     # in this situation, so simply force the generation to run in that case.
                     force=force,
-                    locale="--locale=$(AB_CD) " if obj.localized else "",
                     script=obj.script,
-                    method=obj.method,
+                    args=" ".join(args),
                 )
             )
 
