@@ -111,13 +111,6 @@ TAR_CREATE_FLAGS = -chf
 #
 CCC = $(CXX)
 
-INCLUDES = \
-  -I$(srcdir) \
-  -I$(CURDIR) \
-  $(LOCAL_INCLUDES) \
-  -I$(ABS_DIST)/include \
-  $(NULL)
-
 # Configured flags write the output and depfile paths as {target} and
 # {depfile}, and each build backend fills them in.
 subst_paths = $(subst {target},$@,$(subst {depfile},$(MDDEPDIR)/$(@F).pp,$(1)))

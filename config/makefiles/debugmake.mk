@@ -81,7 +81,6 @@ showbuild:
 		OS_INCLUDES \
 		OS_LIBS \
 		BIN_FLAGS \
-		INCLUDES \
 		DEFINES \
 		ACDEFINES \
 		BIN_SUFFIX \
