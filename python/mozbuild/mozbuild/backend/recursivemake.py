@@ -1563,7 +1563,7 @@ class RecursiveMakeBackend(MakeBackend):
             f"{resource.res}: {rc} $(topsrcdir)/config/create_res.py\n"
             "\t$(REPORT_BUILD)\n"
             "\t$(call BUILDSTATUS,START_Res $@)\n"
-            "\t$(PYTHON3) $(topsrcdir)/config/create_res.py $(DEFINES) $(INCLUDES)"
+            "\t$(PYTHON3) $(topsrcdir)/config/create_res.py $(COMPUTED_RCFLAGS)"
             " -o $@ $<\n"
             "\t$(call BUILDSTATUS,END_Res $@)\n"
         )

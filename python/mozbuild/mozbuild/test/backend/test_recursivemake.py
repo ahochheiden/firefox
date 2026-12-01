@@ -2988,7 +2988,7 @@ class TestRecursiveMakeBackend(BackendTester):
     RES_RECIPE = [
         "$(REPORT_BUILD)",
         "$(call BUILDSTATUS,START_Res $@)",
-        "$(PYTHON3) $(topsrcdir)/config/create_res.py $(DEFINES) $(INCLUDES) -o $@ $<",
+        "$(PYTHON3) $(topsrcdir)/config/create_res.py $(COMPUTED_RCFLAGS) -o $@ $<",
         "$(call BUILDSTATUS,END_Res $@)",
     ]
 
@@ -3000,12 +3000,21 @@ class TestRecursiveMakeBackend(BackendTester):
                 return [
                     l.strip()
                     for l in fh
-                    if re.search(r"\.r(c|es)\b|create_r|_R(c|es) |REPORT_BUILD", l)
+                    if re.search(
+                        r"\.r(c|es)\b|create_r|_R(c|es) |REPORT_BUILD|RCFLAGS \+=", l
+                    )
                 ]
+
+        def rcflags(subdir):
+            return (
+                f"COMPUTED_RCFLAGS += -I{env.topsrcdir}/{subdir} "
+                f"-I{env.topobjdir}/{subdir} -I{env.topobjdir}/dist/include"
+            )
 
         self.assertEqual(
             resource_rules("program"),
             [
+                rcflags("program"),
                 "$(DEPTH)/dist/bin/prog.exe: prog.exe.res",
                 "prog.exe.rc: $(srcdir)/prog.rc $(topsrcdir)/config/create_rc.py",
                 "$(call BUILDSTATUS,START_Rc $@)",
@@ -3034,6 +3043,7 @@ class TestRecursiveMakeBackend(BackendTester):
                 "$(DEPTH)/dist/bin/lib.dll: lib.dll.res",
                 "lib.dll.res: $(srcdir)/lib.rc $(topsrcdir)/config/create_res.py",
                 *self.RES_RECIPE,
+                rcflags("library"),
             ],
         )
 
