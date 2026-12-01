@@ -10,6 +10,7 @@ from mozshellutil import split as shell_split
 
 from mozbuild.rust_commands import (
     CARGO_CONFIG_KEYS,
+    RUST_EXCLUDED_FLAG_CATEGORIES,
     CargoCommand,
     CargoConfig,
     CargoInvocation,
@@ -202,6 +203,11 @@ class TestAppliesLibraryLto(unittest.TestCase):
 class TestCargoSpec(unittest.TestCase):
     def test_config_keys_are_sorted(self):
         self.assertEqual(list(CARGO_CONFIG_KEYS), sorted(CARGO_CONFIG_KEYS))
+
+    def test_excluded_flag_categories_are_sorted(self):
+        self.assertEqual(
+            list(RUST_EXCLUDED_FLAG_CATEGORIES), sorted(RUST_EXCLUDED_FLAG_CATEGORIES)
+        )
 
     def test_roundtrip(self):
         cmd = _cmd(
