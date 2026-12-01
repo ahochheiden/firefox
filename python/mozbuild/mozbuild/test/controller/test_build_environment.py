@@ -2,11 +2,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+import os
 import unittest
+from unittest import mock
 
 import mozunit
 
-from mozbuild.base import build_environment, mozconfig_exports
+from mozbuild.base import build_environment, color_cflags, mozconfig_exports
 
 
 class TestBuildEnvironment(unittest.TestCase):
@@ -54,6 +56,24 @@ class TestBuildEnvironment(unittest.TestCase):
                 "SCCACHE_DIR": "/sccache",
             },
         )
+
+    def test_color_cflags(self):
+        substs = {"COLOR_CFLAGS": "-fcolor-diagnostics"}
+        tty = {"MACH_STDOUT_ISATTY": "1"}
+        self.assertEqual(color_cflags(substs, tty), "-fcolor-diagnostics")
+        self.assertEqual(color_cflags(substs, {}), "")
+        self.assertEqual(color_cflags(substs, {**tty, "TERM_PROGRAM": "iTerm.app"}), "")
+        self.assertEqual(color_cflags({}, tty), "")
+
+    def test_build_environment_color(self):
+        substs = {"COLOR_CFLAGS": "-fcolor-diagnostics"}
+        with mock.patch.dict(os.environ, {"MACH_STDOUT_ISATTY": "1"}, clear=True):
+            self.assertEqual(
+                build_environment(None, substs, {}),
+                {"MOZ_COLOR_CFLAGS": "-fcolor-diagnostics"},
+            )
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(build_environment(None, substs, {}), {})
 
 
 if __name__ == "__main__":

@@ -98,12 +98,28 @@ def mozconfig_exports(make_extra):
     return exports
 
 
+def color_cflags(substs, environ):
+    """The compiler flags that color the diagnostics of a build whose output
+    goes to a terminal, or an empty string."""
+    # TODO Bug 1319166 - iTerm2 interprets some bytes  sequences as a
+    # request to show a print dialog. Don't enable color on iTerm2 until
+    # a workaround is in place.
+    if (
+        not environ.get("MACH_STDOUT_ISATTY")
+        or environ.get("TERM_PROGRAM") == "iTerm.app"
+    ):
+        return ""
+    return substs.get("COLOR_CFLAGS", "")
+
+
 def build_environment(make_extra, substs, append_env):
-    return {
+    env = {
         **(append_env or {}),
         **{name: substs[name] for name in BUILD_ENVIRONMENT_SUBSTS if substs.get(name)},
-        **mozconfig_exports(make_extra),
     }
+    if flags := color_cflags(substs, os.environ):
+        env["MOZ_COLOR_CFLAGS"] = flags
+    return {**env, **mozconfig_exports(make_extra)}
 
 
 class BadEnvironmentException(Exception):
