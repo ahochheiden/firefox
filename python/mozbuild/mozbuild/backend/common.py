@@ -470,12 +470,7 @@ class CommonBackend(BuildBackend):
             self._handle_webidl_collection(obj)
 
         elif isinstance(obj, IPDLCollection):
-            self._handle_ipdl_sources(
-                obj.objdir,
-                list(sorted(obj.all_sources())),
-                list(sorted(obj.all_preprocessed_sources())),
-                list(sorted(obj.all_regular_sources())),
-            )
+            self._handle_ipdl_collection(obj)
 
         elif isinstance(obj, XPCOMComponentManifests):
             self._handle_xpcom_collection(obj)
@@ -868,6 +863,35 @@ class CommonBackend(BuildBackend):
         for name, module in manager.modules.items():
             with self._write_file(mozpath.join(xpidl_objdir, f"{name}.idls.txt")) as fh:
                 fh.write("".join(f"{f}\n" for f in sorted(module.idl_files)))
+
+    def _handle_ipdl_collection(self, ipdls):
+        ipdl_dir = ipdls.objdir
+        sorted_nonstatic_ipdl_sources = sorted(ipdls.all_preprocessed_sources())
+        sorted_static_ipdl_sources = sorted(ipdls.all_regular_sources())
+
+        # Bug 1885948: Passing all of these filenames directly to ipdl.py as
+        # command-line arguments can go over the maximum argument length on
+        # Windows (32768 bytes) if the checkout path is sufficiently long.
+        ipdl_srcs_path = mozpath.join(ipdl_dir, "ipdlsrcs.txt")
+        with self._write_file(ipdl_srcs_path) as srcs:
+            for source in sorted_nonstatic_ipdl_sources:
+                srcs.write(f"{mozpath.basename(source)}\n")
+
+            for filename in sorted_static_ipdl_sources:
+                srcs.write(f"{filename}\n")
+
+        # Preprocessed ipdl files are generated in ipdl_dir.
+        ipdl_include_dirs = [ipdl_dir] + sorted(
+            set(mozpath.dirname(p) for p in sorted_static_ipdl_sources)
+        )
+
+        self._handle_ipdl_sources(
+            ipdl_dir,
+            sorted_nonstatic_ipdl_sources,
+            sorted_static_ipdl_sources,
+            ipdl_srcs_path,
+            ipdl_include_dirs,
+        )
 
     def _handle_webidl_collection(self, webidls):
         bindings_dir = mozpath.join(self.environment.topobjdir, "dom", "bindings")

@@ -2592,9 +2592,10 @@ class RecursiveMakeBackend(MakeBackend):
     def _handle_ipdl_sources(
         self,
         ipdl_dir,
-        sorted_ipdl_sources,
         sorted_nonstatic_ipdl_sources,
         sorted_static_ipdl_sources,
+        ipdl_srcs_path,
+        ipdl_include_dirs,
     ):
         # Write out a master list of all IPDL source files.
         mk = Makefile()
@@ -2624,29 +2625,8 @@ class RecursiveMakeBackend(MakeBackend):
             )
         )
 
-        ipdl_srcs_path = mozpath.join(ipdl_dir, "ipdlsrcs.txt")
         mk.add_statement(f"ALL_IPDLSRCS_FILE := {ipdl_srcs_path}")
-
-        # Preprocessed ipdl files are generated in ipdl_dir.
-        mk.add_statement(
-            "IPDLDIRS := %s %s"
-            % (
-                ipdl_dir,
-                " ".join(
-                    sorted(set(mozpath.dirname(p) for p in sorted_static_ipdl_sources))
-                ),
-            )
-        )
-
-        # Bug 1885948: Passing all of these filenames directly to ipdl.py as
-        # command-line arguments can go over the maximum argument length on
-        # Windows (32768 bytes) if the checkout path is sufficiently long.
-        with self._write_file(ipdl_srcs_path) as srcs:
-            for filename in sorted_nonstatic_ipdl_basenames:
-                srcs.write(f"{filename}\n")
-
-            for filename in sorted_static_ipdl_sources:
-                srcs.write(f"{filename}\n")
+        mk.add_statement(f"IPDLDIRS := {' '.join(ipdl_include_dirs)}")
 
         with self._write_file(mozpath.join(ipdl_dir, "ipdlsrcs.mk")) as ipdls:
             mk.dump(ipdls, removal_guard=False)

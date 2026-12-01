@@ -199,9 +199,10 @@ class CompileDBBackend(CommonBackend):
     def _handle_ipdl_sources(
         self,
         ipdl_dir,
-        sorted_ipdl_sources,
         sorted_nonstatic_ipdl_sources,
         sorted_static_ipdl_sources,
+        ipdl_srcs_path,
+        ipdl_include_dirs,
     ):
         pass
 
