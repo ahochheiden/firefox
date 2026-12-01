@@ -1,0 +1,9 @@
+# Any copyright is dedicated to the Public Domain.
+# http://creativecommons.org/publicdomain/zero/1.0/
+
+DEFINES["FOO"] = True
+
+OBJDIR_PP_FILES.foo += ["bar.in"]
+PP_FILES_EXTRA_DEPS += ["extra"]
+
+DIRS += ["dir"]

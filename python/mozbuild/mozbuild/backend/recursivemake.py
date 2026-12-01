@@ -22,6 +22,7 @@ from mozbuild.backend.common import (
     chrome_manifest_contents,
     configured_defines,
     locale_repack_description,
+    objdir_preprocess_entries,
     pattern_link_dest,
     pattern_link_parts,
     record_chrome_manifest_entry,
@@ -2147,9 +2148,11 @@ class RecursiveMakeBackend(MakeBackend):
         ``dest`` is relative to the object directory. The manifest is processed
         once per directory and tier, after every file it installs is built.
         """
+        self._built_install_manifest(backend_file, tier, f).add_link(f.full_path, dest)
+
+    def _built_install_manifest(self, backend_file, tier, f):
         self._no_skip[tier].add(backend_file.relobjdir)
         name = mozpath.join(backend_file.relobjdir, tier)
-        self._built_install_manifests[name].add_link(f.full_path, dest)
         track = self._built_install_track(name)
         backend_file.write_once(
             dedent(f"""\
@@ -2160,6 +2163,7 @@ class RecursiveMakeBackend(MakeBackend):
                 """)
         )
         backend_file.write(f"{track}: {self._pretty_path(f, backend_file)}\n")
+        return self._built_install_manifests[name]
 
     def _process_final_target_files(self, obj, files, backend_file):
         target = obj.install_target
@@ -2321,9 +2325,7 @@ class RecursiveMakeBackend(MakeBackend):
                     FinalTargetPreprocessedFiles.get_obj_basename(f),
                 )
 
-    def _add_preprocess_entry(
-        self, install_manifest, obj, source, dest_dir, basename, **kwargs
-    ):
+    def _add_preprocess_entry(self, install_manifest, obj, source, dest_dir, basename):
         add_preprocess_entry(
             install_manifest,
             source,
@@ -2333,7 +2335,7 @@ class RecursiveMakeBackend(MakeBackend):
             mozpath.join(self.environment.topobjdir, ".deps"),
             obj.defines.defines if obj.defines else None,
             self._configured_defines,
-            **kwargs,
+            isinstance(obj, LocalizedPreprocessedFiles),
         )
 
     def _add_install_manifest_dep(self, base, path):
@@ -2359,8 +2361,6 @@ class RecursiveMakeBackend(MakeBackend):
         self._install_manifest_deps[base].add(dep)
 
     def _process_objdir_pp_files(self, obj, files, backend_file):
-        # OBJDIR_PP_FILES cannot become an install manifest, because there is no
-        # install manifest for the root of the object directory.
         for dep in obj.extra_deps:
             if isinstance(dep, ObjDirPath):
                 self._post_process_dependencies.append((
@@ -2368,32 +2368,21 @@ class RecursiveMakeBackend(MakeBackend):
                     "misc",
                     dep,
                 ))
-        for i, (walk_path, walk_files) in enumerate(files.walk()):
-            self._no_skip["misc"].add(backend_file.relobjdir)
-            var = f"OBJDIR_PP_FILES_{i}"
-            for f in walk_files:
-                backend_file.write(
-                    "%s += %s\n" % (var, self._pretty_path(f, backend_file))
-                )
-                if not backend_file.relobjdir:
-                    self._root_pp_outputs.add(
-                        mozpath.join(
-                            obj.install_target,
-                            walk_path,
-                            FinalTargetPreprocessedFiles.get_obj_basename(f),
-                        )
-                    )
-            backend_file.write(
-                "%s_PATH := $(DEPTH)/%s\n"
-                % (var, mozpath.join(obj.install_target, walk_path))
+        track = self._built_install_track(mozpath.join(backend_file.relobjdir, "misc"))
+        for f, entry in objdir_preprocess_entries(
+            obj,
+            mozpath.join(self.environment.topobjdir, ".deps"),
+            self._configured_defines,
+        ):
+            self._built_install_manifest(backend_file, "misc", f).add_preprocess(
+                **entry
             )
-            backend_file.write("%s_TARGET := misc\n" % var)
-            if obj.extra_deps:
-                deps = " ".join(
-                    self._pretty_path(d, backend_file) for d in obj.extra_deps
-                )
-                backend_file.write(f"{var}_EXTRA_DEPS := {deps}\n")
-            backend_file.write("PP_TARGETS += %s\n" % var)
+            if not backend_file.relobjdir:
+                self._root_pp_outputs.add(entry["dest"])
+                backend_file.write(f"{entry['dest']}: {track} ;\n")
+        if obj.extra_deps:
+            deps = " ".join(self._pretty_path(d, backend_file) for d in obj.extra_deps)
+            backend_file.write(f"{track}: {deps}\n")
 
     def _localized_install_manifest(self, obj):
         """The manifest a localized install belongs to, its base, and where
@@ -2446,15 +2435,12 @@ class RecursiveMakeBackend(MakeBackend):
         for path, file_list in files.walk():
             dest_dir = mozpath.join(reltarget, path)
             for f in file_list:
-                # A localized file may contain no preprocessor directive at all,
-                # so the missing directive warning is silenced.
                 self._add_preprocess_entry(
                     install_manifest,
                     obj,
                     f.full_path,
                     dest_dir,
                     FinalTargetPreprocessedFiles.get_obj_basename(f),
-                    silence_missing_directive_warnings=True,
                 )
 
     def _process_objdir_files(self, obj, files, backend_file):
