@@ -2820,6 +2820,15 @@ class TestRecursiveMakeBackend(BackendTester):
             for line in lines:
                 self.assertNotIn("LIB_IS_C_ONLY", line)
 
+    def test_prog_c_only_bin_suffix(self):
+        env = self._get_environment("prog-lib-c-only", substs={"BIN_SUFFIX": ".exe"})
+        self._consume("prog-lib-c-only", RecursiveMakeBackend, env=env)
+
+        for subdir in ("c-program", "c-simple-programs"):
+            with open(os.path.join(env.topobjdir, subdir, "backend.mk")) as fh:
+                lines = [line.rstrip() for line in fh if "PROG_IS_C_ONLY" in line]
+            self.assertEqual(lines, [])
+
     def _cpp_unit_tests_lines(self, substs=None):
         env = self._get_environment("cpp-unit-tests", substs=substs)
         self._consume("cpp-unit-tests", RecursiveMakeBackend, env=env)
