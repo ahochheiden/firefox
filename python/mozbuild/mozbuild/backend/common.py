@@ -382,6 +382,51 @@ def file_installs(obj, files):
                 yield "link", f, dest
 
 
+def generated_file_tracking_paths(first_output, depdir):
+    """The dependency file and the stub of a ``GeneratedFile``, named after its
+    first output."""
+    # The stub target file needs to go in MDDEPDIR so that it doesn't
+    # get written into generated Android resource directories, breaking
+    # Gradle tooling and/or polluting the Android packages.
+    directory = mozpath.join(mozpath.dirname(first_output), depdir)
+    basename = mozpath.basename(first_output)
+    return (
+        mozpath.join(directory, f"{basename}.pp"),
+        mozpath.join(directory, f"{basename}.stub"),
+    )
+
+
+def generated_file_is_built(obj, is_artifact_build):
+    """Whether a build runs the script of a ``GeneratedFile`` on its own."""
+    # If we are doing an artifact build, we don't run compiler, so
+    # we can skip generated files that are needed during compile,
+    # or let the rule run as the result of something depending on
+    # it.
+    return (
+        not (obj.required_before_compile or obj.required_during_compile)
+        or not is_artifact_build
+    )
+
+
+def file_generate_args(obj, output, dep_file, stub, inputs, flags, locale):
+    """The arguments of the ``file_generate`` action for a ``GeneratedFile``,
+    in the order the action reads them.
+
+    The caller passes the paths, the flags and the locale the way its own
+    build files spell them.
+    """
+    return [
+        *([f"--locale={locale}"] if obj.localized else []),
+        obj.script,
+        obj.method,
+        output,
+        dep_file,
+        stub,
+        *inputs,
+        *flags,
+    ]
+
+
 def add_test_installs(install_manifest, obj):
     """Add what a test manifest installs to the install manifest of test files."""
     # Don't allow files to be defined multiple times unless it is allowed.
