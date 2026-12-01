@@ -1312,8 +1312,8 @@ class TestRecursiveMakeBackend(BackendTester):
             export_dirs = [l for l in fh.readlines() if l.startswith("export_dirs")]
         self.assertEqual(export_dirs, ["export_dirs := \n"])
 
-    def test_webidl_build_writes_cppsrcs(self):
-        env = self._get_environment("stub0", substs={"ENABLE_TESTS": "1"})
+    def _handle_webidl_build(self, **substs):
+        env = self._get_environment("stub0", substs={"ENABLE_TESTS": "1", **substs})
         backend = RecursiveMakeBackend(env)
 
         bindings_dir = mozpath.join(env.topobjdir, "dom", "bindings")
@@ -1347,12 +1347,26 @@ class TestRecursiveMakeBackend(BackendTester):
             expected_build_output_files=[],
             global_define_files=global_define_files,
         )
+        return (
+            env,
+            backend,
+            backend
+            ._backend_files[bindings_dir]
+            .fh.getvalue()
+            .decode()
+            .splitlines()[2:],
+            backend._backend_files[test_dir].fh.getvalue().decode().splitlines()[2:],
+        )
 
-        self.assertFalse(os.path.exists(mozpath.join(bindings_dir, "webidlsrcs.mk")))
+    def test_webidl_build_writes_cppsrcs(self):
+        env, backend, lines, test_lines = self._handle_webidl_build()
 
-        backend_file = backend._backend_files[bindings_dir]
+        self.assertFalse(
+            os.path.exists(mozpath.join(env.topobjdir, "dom/bindings/webidlsrcs.mk"))
+        )
+        self.assertIn("dom/bindings", backend._no_skip["export"])
         self.assertEqual(
-            backend_file.fh.getvalue().decode("utf-8").splitlines()[2:],
+            lines,
             [
                 "nonstatic_webidl_files := GeneratedFooBinding.cpp",
                 f"Node.webidl: {env.topsrcdir}/dom/webidl/Node.webidl backend.mk "
@@ -1372,16 +1386,27 @@ class TestRecursiveMakeBackend(BackendTester):
                 "$(all_absolute_unified_files): $(CURDIR)/%: %",
                 "CPPSRCS += RegisterBindings.cpp",
                 "CPPSRCS += $(unified_binding_cpp_files)",
+                "EXPORT_TARGETS += webidl.stub",
+                "-include codegen.pp",
+                "webidl.stub: file-lists.json $(nonstatic_webidl_files) backend.mk "
+                "Makefile $(DEPTH)/config/autoconf.mk $(topsrcdir)/config/config.mk",
+                "\t$(call py_action,webidl $(relativesrcdir),$(srcdir),,)",
+                "\t@$(TOUCH) $@",
             ],
         )
-
-        test_backend_file = backend._backend_files[test_dir]
         self.assertEqual(
-            test_backend_file.fh.getvalue().decode("utf-8").splitlines()[2:],
+            test_lines,
             [
                 "CPPSRCS += ../TestBarBinding.cpp",
                 "CPPSRCS += ../TestFooBinding.cpp",
             ],
+        )
+
+    def test_webidl_build_buildcache(self):
+        _, _, lines, _ = self._handle_webidl_build(MOZ_USING_BUILDCACHE="1")
+        self.assertEqual(
+            lines[-2],
+            "\t$(call py_action,webidl $(relativesrcdir),$(srcdir),,$(CCACHE))",
         )
 
     def test_test_support_files_tracked(self):

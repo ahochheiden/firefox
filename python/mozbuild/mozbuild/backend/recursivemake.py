@@ -2708,6 +2708,29 @@ class RecursiveMakeBackend(MakeBackend):
             backend_file.write(f"CPPSRCS += {f}\n")
         backend_file.write("CPPSRCS += $(unified_binding_cpp_files)\n")
 
+        backend_file.write("EXPORT_TARGETS += webidl.stub\n")
+        self._no_skip["export"].add(backend_file.relobjdir)
+
+        # codegen.pp is created as a side-effect of the webidl action
+        backend_file.write("-include codegen.pp\n")
+
+        # Most of the logic for dependencies lives inside Python so it can be
+        # used by multiple build backends. We simply have rules to generate
+        # and include the .pp file.
+        #
+        # The generated .pp file contains all the important dependencies such as
+        # changes to .webidl or .py files should result in code generation being
+        # performed. But we do pull in file-lists.jon to catch file additions.
+        wrapper = (
+            "$(CCACHE)" if self.environment.substs.get("MOZ_USING_BUILDCACHE") else ""
+        )
+        backend_file.write(
+            "webidl.stub: file-lists.json $(nonstatic_webidl_files) backend.mk"
+            " Makefile $(DEPTH)/config/autoconf.mk $(topsrcdir)/config/config.mk\n"
+            f"\t$(call py_action,webidl $(relativesrcdir),$(srcdir),,{wrapper})\n"
+            "\t@$(TOUCH) $@\n"
+        )
+
         if self.environment.substs.get("ENABLE_TESTS"):
             test_backend_file = self._backend_files[mozpath.join(bindings_dir, "test")]
             for f in webidls.all_test_cpp_basenames():
