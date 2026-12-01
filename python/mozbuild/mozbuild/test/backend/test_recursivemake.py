@@ -15,8 +15,10 @@ from mozpack.manifests import InstallManifest
 from mozunit import main
 
 from mozbuild.backend import get_backend_class
+from mozbuild.backend.common import file_installs
 from mozbuild.backend.recursivemake import RecursiveMakeBackend, RecursiveMakeTraversal
 from mozbuild.backend.test_manifest import TestManifestBackend
+from mozbuild.frontend.data import FinalTargetFiles
 from mozbuild.frontend.emitter import TreeMetadataEmitter
 from mozbuild.frontend.reader import BuildReader
 from mozbuild.test.backend.common import BackendTester
@@ -592,6 +594,18 @@ class TestRecursiveMakeBackend(BackendTester):
             found = [str for str in lines if str.startswith(var)]
             self.assertEqual(found, val)
 
+    def test_exports_artifact_build(self):
+        env = self._get_environment("exports", substs={"MOZ_ARTIFACT_BUILDS": "1"})
+        env = self._consume("exports", RecursiveMakeBackend, env=env)
+
+        self.assertFalse(
+            os.path.exists(
+                mozpath.join(
+                    env.topobjdir, "_build_manifests", "install", "dist_include"
+                )
+            )
+        )
+
     def test_exports(self):
         """Ensure EXPORTS is handled properly."""
         env = self._consume("exports", RecursiveMakeBackend)
@@ -1128,6 +1142,42 @@ class TestRecursiveMakeBackend(BackendTester):
                 "_tests/foo/renamed": mozpath.join(env.topobjdir, "bar"),
                 "_tests/foo/baz": mozpath.join(env.topobjdir, "baz"),
             },
+        )
+
+    def _file_installs(self, name):
+        env, objs = self._emit(name)
+        return env, sorted(
+            (
+                kind,
+                tuple(map(str, source)) if kind == "pattern" else source.full_path,
+                dest,
+            )
+            for obj in objs
+            if isinstance(obj, FinalTargetFiles)
+            for kind, source, dest in file_installs(obj, obj.files)
+        )
+
+    def test_file_installs(self):
+        env, installs = self._file_installs("exports-generated")
+        src, obj = env.topsrcdir, env.topobjdir
+        self.assertEqual(
+            installs,
+            [
+                ("built", f"{obj}/bar.h", "dist/include/bar.h"),
+                ("built", f"{obj}/dom2.h", "dist/include/mozilla/dom/dom2.h"),
+                ("built", f"{obj}/dom3.h", "dist/include/mozilla/dom/dom3.h"),
+                ("built", f"{obj}/mozilla2.h", "dist/include/mozilla/mozilla2.h"),
+                ("link", f"{src}/dom1.h", "dist/include/mozilla/dom/dom1.h"),
+                ("link", f"{src}/foo.h", "dist/include/foo.h"),
+                ("link", f"{src}/gfx.h", "dist/include/gfx/gfx.h"),
+                ("link", f"{src}/mozilla1.h", "dist/include/mozilla/mozilla1.h"),
+            ],
+        )
+
+    def test_file_installs_wildcard(self):
+        env, installs = self._file_installs("final-target-files-wildcard")
+        self.assertEqual(
+            installs, [("pattern", (env.topsrcdir, "*.xyz"), "dist/bin/foo")]
         )
 
     def test_objdir_pp_files(self):
