@@ -20,6 +20,7 @@ from mozbuild.backend.common import (
     add_preprocess_entry,
     chrome_manifest_contents,
     configured_defines,
+    objdir_preprocess_entries,
     pattern_link_dest,
     pattern_link_parts,
     record_chrome_manifest_entry,
@@ -729,7 +730,7 @@ class RecursiveMakeBackend(MakeBackend):
             self._process_objdir_files(obj, obj.files, backend_file)
 
         elif isinstance(obj, ObjdirPreprocessedFiles):
-            self._process_objdir_pp_files(obj, obj.files, backend_file)
+            self._process_objdir_pp_files(obj, backend_file)
 
         elif isinstance(obj, LocalizedFiles):
             self._process_localized_files(obj, obj.files)
@@ -1985,9 +1986,12 @@ class RecursiveMakeBackend(MakeBackend):
         ``dest`` is relative to the object directory. The manifest is processed
         once per directory and tier, after every file it installs is built.
         """
+        manifest, _ = self._built_install_manifest(backend_file, tier, f)
+        manifest.add_link(f.full_path, dest)
+
+    def _built_install_manifest(self, backend_file, tier, f):
         self._no_skip[tier].add(backend_file.relobjdir)
         name = mozpath.join(backend_file.relobjdir, tier)
-        self._built_install_manifests[name].add_link(f.full_path, dest)
         track = self._built_install_track(name)
         backend_file.write_once(
             dedent(f"""\
@@ -1998,6 +2002,7 @@ class RecursiveMakeBackend(MakeBackend):
                 """)
         )
         backend_file.write(f"{track}: {self._pretty_path(f, backend_file)}\n")
+        return self._built_install_manifests[name], track
 
     def _process_final_target_files(self, obj, files, backend_file):
         target = obj.install_target
@@ -2159,9 +2164,7 @@ class RecursiveMakeBackend(MakeBackend):
                     FinalTargetPreprocessedFiles.get_obj_basename(f),
                 )
 
-    def _add_preprocess_entry(
-        self, install_manifest, obj, source, dest_dir, basename, **kwargs
-    ):
+    def _add_preprocess_entry(self, install_manifest, obj, source, dest_dir, basename):
         add_preprocess_entry(
             install_manifest,
             source,
@@ -2171,7 +2174,7 @@ class RecursiveMakeBackend(MakeBackend):
             mozpath.join(self.environment.topobjdir, ".deps"),
             obj.defines.defines if obj.defines else None,
             self._configured_defines,
-            **kwargs,
+            isinstance(obj, LocalizedPreprocessedFiles),
         )
 
     def _add_install_manifest_dep(self, base, path):
@@ -2196,9 +2199,7 @@ class RecursiveMakeBackend(MakeBackend):
             dep = path.full_path
         self._install_manifest_deps[base].add(dep)
 
-    def _process_objdir_pp_files(self, obj, files, backend_file):
-        # OBJDIR_PP_FILES cannot become an install manifest, because there is no
-        # install manifest for the root of the object directory.
+    def _process_objdir_pp_files(self, obj, backend_file):
         for dep in obj.extra_deps:
             if isinstance(dep, ObjDirPath):
                 self._post_process_dependencies.append((
@@ -2206,24 +2207,25 @@ class RecursiveMakeBackend(MakeBackend):
                     "misc",
                     dep,
                 ))
-        for i, (walk_path, walk_files) in enumerate(files.walk()):
-            self._no_skip["misc"].add(backend_file.relobjdir)
-            var = f"OBJDIR_PP_FILES_{i}"
-            for f in walk_files:
+        for f, entry in objdir_preprocess_entries(
+            obj,
+            mozpath.join(self.environment.topobjdir, ".deps"),
+            self._configured_defines,
+        ):
+            manifest, track = self._built_install_manifest(backend_file, "misc", f)
+            manifest.add_preprocess(**entry)
+            if not backend_file.relobjdir:
                 backend_file.write(
-                    "%s += %s\n" % (var, self._pretty_path(f, backend_file))
+                    dedent(f"""\
+                        {entry["dest"]}: {track} ;
+                        ifeq (,$(wildcard {entry["dest"]}))
+                        {track}: FORCE
+                        endif
+                        """)
                 )
-            backend_file.write(
-                "%s_PATH := $(DEPTH)/%s\n"
-                % (var, mozpath.join(obj.install_target, walk_path))
-            )
-            backend_file.write("%s_TARGET := misc\n" % var)
-            if obj.extra_deps:
-                deps = " ".join(
-                    self._pretty_path(d, backend_file) for d in obj.extra_deps
-                )
-                backend_file.write(f"{var}_EXTRA_DEPS := {deps}\n")
-            backend_file.write("PP_TARGETS += %s\n" % var)
+        if obj.extra_deps:
+            deps = " ".join(self._pretty_path(d, backend_file) for d in obj.extra_deps)
+            backend_file.write(f"{track}: {deps}\n")
 
     def _localized_install_manifest(self, obj):
         """The manifest a localized install belongs to, its base, and where
@@ -2276,15 +2278,12 @@ class RecursiveMakeBackend(MakeBackend):
         for path, file_list in files.walk():
             dest_dir = mozpath.join(reltarget, path)
             for f in file_list:
-                # A localized file may contain no preprocessor directive at all,
-                # so the missing directive warning is silenced.
                 self._add_preprocess_entry(
                     install_manifest,
                     obj,
                     f.full_path,
                     dest_dir,
                     FinalTargetPreprocessedFiles.get_obj_basename(f),
-                    silence_missing_directive_warnings=True,
                 )
 
     def _process_objdir_files(self, obj, files, backend_file):
@@ -2482,11 +2481,6 @@ class RecursiveMakeBackend(MakeBackend):
         )
 
         # Add rules to preprocess bindings.
-        # This should ideally be using PP_TARGETS. However, since the input
-        # filenames match the output filenames, the existing PP_TARGETS rules
-        # result in circular dependencies and other make weirdness. One
-        # solution is to rename the input or output files repsectively. See
-        # bug 928195 comment 129.
         for source in sorted(webidls.all_preprocessed_sources()):
             basename = os.path.basename(source)
             rule = mk.create_rule([basename])

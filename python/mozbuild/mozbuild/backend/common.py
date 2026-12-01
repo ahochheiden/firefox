@@ -86,6 +86,38 @@ def _preprocessor_defines(declared, configured):
     return defines
 
 
+def preprocess_entry(
+    source,
+    install_target,
+    dest,
+    basename,
+    depdir,
+    declared,
+    configured,
+    localized=False,
+):
+    """Describe one preprocessed file: its source, its destination, its
+    dependency file, and what to preprocess it with.
+
+    Both backends have to agree on the marker and on where the dependency file
+    goes, or the same declaration would preprocess differently depending on who
+    installed it.
+    """
+    entry = {
+        "source": source,
+        "dest": mozpath.join(dest, basename),
+        "deps": mozpath.join(depdir, install_target, dest, f"{basename}.pp"),
+        "defines": _preprocessor_defines(declared, configured),
+    }
+    if basename.endswith(".css"):
+        entry["marker"] = "%"
+    if localized:
+        # A localized file may contain no preprocessor directive at all,
+        # so the missing directive warning is silenced.
+        entry["silence_missing_directive_warnings"] = True
+    return entry
+
+
 def add_preprocess_entry(
     manifest,
     source,
@@ -95,24 +127,40 @@ def add_preprocess_entry(
     depdir,
     declared,
     configured,
-    **kwargs,
+    localized=False,
 ):
-    """Describe a preprocessed install to the manifest installing it.
-
-    Both backends have to agree on the marker and on where the dependency file
-    goes, or the same declaration would preprocess differently depending on who
-    installed it.
-    """
-    if basename.endswith(".css"):
-        kwargs["marker"] = "%"
-    depfile = mozpath.join(depdir, install_target, dest, f"{basename}.pp")
+    """Describe a preprocessed install to the manifest installing it."""
     manifest.add_preprocess(
-        source,
-        mozpath.join(dest, basename),
-        depfile,
-        defines=_preprocessor_defines(declared, configured),
-        **kwargs,
+        **preprocess_entry(
+            source,
+            install_target,
+            dest,
+            basename,
+            depdir,
+            declared,
+            configured,
+            localized,
+        )
     )
+
+
+def objdir_preprocess_entries(obj, depdir, configured):
+    """The file and the preprocessing of each ``OBJDIR_PP_FILES`` entry, with
+    destinations relative to the object directory."""
+    for path, files in obj.files.walk():
+        for f in files:
+            yield (
+                f,
+                preprocess_entry(
+                    f.full_path,
+                    obj.install_target,
+                    path,
+                    FinalTargetPreprocessedFiles.get_obj_basename(f),
+                    depdir,
+                    obj.defines.defines if obj.defines else None,
+                    configured,
+                ),
+            )
 
 
 def pattern_link_parts(source):

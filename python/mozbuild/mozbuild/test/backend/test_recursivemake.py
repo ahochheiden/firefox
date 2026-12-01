@@ -915,6 +915,61 @@ class TestRecursiveMakeBackend(BackendTester):
             },
         )
 
+    def test_objdir_pp_files(self):
+        env = self._consume("objdir-pp-files", RecursiveMakeBackend)
+
+        built = "$(topobjdir)/_build_manifests/built"
+        with open(mozpath.join(env.topobjdir, "backend.mk")) as fh:
+            lines = [
+                l
+                for l in fh.read().splitlines()
+                if "misc.track" in l or l.startswith(("ifeq", "endif"))
+            ]
+        self.assertEqual(
+            lines,
+            [
+                f"misc:: {built}/misc.track",
+                f"{built}/misc.track: {built}/misc",
+                "\t$(call py_action,process_install_manifest misc,"
+                f"--track {built}/misc.track $(topobjdir) {built}/misc)",
+                f"{built}/misc.track: $(srcdir)/bar.in",
+                f"foo/bar: {built}/misc.track ;",
+                "ifeq (,$(wildcard foo/bar))",
+                f"{built}/misc.track: FORCE",
+                "endif",
+                f"{built}/misc.track: $(srcdir)/extra",
+            ],
+        )
+
+        with open(mozpath.join(env.topobjdir, "dir", "backend.mk")) as fh:
+            lines = [l for l in fh.read().splitlines() if "misc.track" in l]
+        self.assertEqual(
+            lines,
+            [
+                f"misc:: {built}/dir/misc.track",
+                f"{built}/dir/misc.track: {built}/dir/misc",
+                "\t$(call py_action,process_install_manifest dir/misc,"
+                f"--track {built}/dir/misc.track $(topobjdir) {built}/dir/misc)",
+                f"{built}/dir/misc.track: $(srcdir)/qux.in",
+            ],
+        )
+
+        m = InstallManifest(
+            path=mozpath.join(env.topobjdir, "_build_manifests", "built", "misc")
+        )
+        registry = FileRegistry()
+        m.populate_registry(registry)
+        [(dest, f)] = registry
+        self.assertEqual(
+            (dest, f.path, f.depfile, f.defines["FOO"]),
+            (
+                "foo/bar",
+                mozpath.join(env.topsrcdir, "bar.in"),
+                mozpath.join(env.topobjdir, ".deps", "foo", "bar.pp"),
+                1,
+            ),
+        )
+
     def test_resources(self):
         """Ensure RESOURCE_FILES is handled properly."""
         env = self._consume("resources", RecursiveMakeBackend)
