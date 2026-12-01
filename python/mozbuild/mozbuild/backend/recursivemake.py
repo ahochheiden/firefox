@@ -2628,8 +2628,7 @@ class RecursiveMakeBackend(MakeBackend):
         mk.add_statement(f"ALL_IPDLSRCS_FILE := {ipdl_srcs_path}")
         mk.add_statement(f"IPDLDIRS := {' '.join(ipdl_include_dirs)}")
 
-        with self._write_file(mozpath.join(ipdl_dir, "ipdlsrcs.mk")) as ipdls:
-            mk.dump(ipdls, removal_guard=False)
+        mk.dump(self._backend_files[ipdl_dir].fh, removal_guard=False)
 
     def _handle_webidl_build(
         self,

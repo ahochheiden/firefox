@@ -1517,8 +1517,6 @@ class TestRecursiveMakeBackend(BackendTester):
         )
 
     def test_ipdl_sources(self):
-        """Test that PREPROCESSED_IPDL_SOURCES and IPDL_SOURCES are written to
-        ipdlsrcs.mk correctly."""
         env = self._get_environment("ipdl_sources")
 
         # Use the ipdl directory as the IPDL root for testing.
@@ -1531,7 +1529,8 @@ class TestRecursiveMakeBackend(BackendTester):
 
         self._consume("ipdl_sources", RecursiveMakeBackend, env)
 
-        manifest_path = mozpath.join(ipdl_root, "ipdlsrcs.mk")
+        self.assertFalse(os.path.exists(mozpath.join(ipdl_root, "ipdlsrcs.mk")))
+        manifest_path = mozpath.join(ipdl_root, "backend.mk")
         lines = [l.strip() for l in open(manifest_path).readlines()]
 
         # Handle Windows paths correctly
