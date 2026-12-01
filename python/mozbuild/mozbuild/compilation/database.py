@@ -203,6 +203,7 @@ class CompileDBBackend(CommonBackend):
         sorted_static_ipdl_sources,
         ipdl_srcs_path,
         ipdl_include_dirs,
+        ipdl_py_deps,
     ):
         pass
 

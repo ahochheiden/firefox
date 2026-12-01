@@ -2,6 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+import glob
 import itertools
 import json
 import os
@@ -875,7 +876,7 @@ class CommonBackend(BuildBackend):
         ipdl_srcs_path = mozpath.join(ipdl_dir, "ipdlsrcs.txt")
         with self._write_file(ipdl_srcs_path) as srcs:
             for source in sorted_nonstatic_ipdl_sources:
-                srcs.write(f"{mozpath.basename(source)}\n")
+                srcs.write(f"{mozpath.join(ipdl_dir, mozpath.basename(source))}\n")
 
             for filename in sorted_static_ipdl_sources:
                 srcs.write(f"{filename}\n")
@@ -885,12 +886,20 @@ class CommonBackend(BuildBackend):
             set(mozpath.dirname(p) for p in sorted_static_ipdl_sources)
         )
 
+        ipdl_py_deps = sorted(
+            mozpath.normsep(p)
+            for pattern in ("*.py", "ipdl/*.py", "ipdl/cxx/*.py")
+            for p in glob.glob(mozpath.join(ipdls.srcdir, pattern))
+        )
+        self.backend_input_files.update(ipdl_py_deps)
+
         self._handle_ipdl_sources(
             ipdl_dir,
             sorted_nonstatic_ipdl_sources,
             sorted_static_ipdl_sources,
             ipdl_srcs_path,
             ipdl_include_dirs,
+            ipdl_py_deps,
         )
 
     def _handle_webidl_collection(self, webidls):

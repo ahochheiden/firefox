@@ -1537,26 +1537,46 @@ class TestRecursiveMakeBackend(BackendTester):
         topsrcdir = mozpath.normsep(env.topsrcdir)
         ipdlsrcs_file_path = mozpath.join(ipdl_root, "ipdlsrcs.txt")
 
-        ipdlsrcs = ["bar1.ipdl", "foo1.ipdl"]
-        ipdlsrcs.extend(
-            "%s/%s" % (topsrcdir, path)
+        static_ipdlsrcs = [
+            f"{topsrcdir}/{path}"
             for path in (
                 "bar/bar.ipdl",
                 "bar/bar2.ipdlh",
                 "foo/foo.ipdl",
                 "foo/foo2.ipdlh",
             )
-        )
+        ]
+        ipdlsrcs = [
+            f"{ipdl_root}/bar1.ipdl",
+            f"{ipdl_root}/foo1.ipdl",
+            *static_ipdlsrcs,
+        ]
 
         self.maxDiff = None
         expected = [
-            "ALL_IPDLSRCS := %s" % (" ".join(ipdlsrcs)),
-            "ALL_IPDLSRCS_FILE := %s" % ipdlsrcs_file_path,
-            "IPDLDIRS := %s %s/bar %s/foo" % (ipdl_root, topsrcdir, topsrcdir),
+            f"ALL_IPDLSRCS := bar1.ipdl foo1.ipdl {' '.join(static_ipdlsrcs)}",
+            "EXPORT_TARGETS += ipdl.track",
+            f"ipdl.track: $(ALL_IPDLSRCS) {ipdlsrcs_file_path}"
+            " $(srcdir)/sync-messages.ini $(srcdir)/message-metadata.ini"
+            f" {topsrcdir}/ipdl/ipdl.py {topsrcdir}/ipdl/ipdl/lower.py",
+            "$(call BUILDSTATUS,START_Ipdl ipdl.py)",
+            "$(PYTHON3) $(srcdir)/ipdl.py"
+            " --sync-msg-list=$(srcdir)/sync-messages.ini"
+            " --msg-metadata=$(srcdir)/message-metadata.ini"
+            f" --outheaders-dir={ipdl_root}/_ipdlheaders"
+            f" --outcpp-dir={ipdl_root}"
+            f" -I{ipdl_root} -I{topsrcdir}/bar -I{topsrcdir}/foo"
+            f" --file-list {ipdlsrcs_file_path}",
+            "touch $@",
+            "$(call BUILDSTATUS,END_Ipdl ipdl.py)",
         ]
 
-        found = [str for str in lines if str.startswith(("ALL_IPDLSRCS", "IPDLDIRS"))]
-        self.assertEqual(found, expected)
+        start = lines.index(expected[0])
+        self.assertEqual(lines[start : start + len(expected)], expected)
+
+        with open(mozpath.join(env.topobjdir, "root.mk")) as fh:
+            export_dirs = next(l for l in fh if l.startswith("export_dirs"))
+        self.assertIn("ipdl", export_dirs.split())
 
         # Check the ipdlsrcs.txt file was written correctly.
         self.assertTrue(ipdlsrcs_file_path, "ipdlsrcs.txt was written")
