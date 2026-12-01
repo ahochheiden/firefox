@@ -1389,6 +1389,14 @@ class TreeMetadataEmitter(LoggingMixin):
                 )
             context["WIN32_EXE_LDFLAGS"] += extra_win32_exe_ldflags
 
+        # Binaries installed into dist/bin/gtest (the gtest libxul and the libraries
+        # its tests load) are only used by gtest runs. Keep their symbols out of the
+        # main symbols archive, so that other tasks don't have to download them.
+        if context["FINAL_TARGET"].startswith("dist/bin/gtest"):
+            context["DUMP_SYMBOLS_FLAGS"] += [
+                "--symbols-dir=crashreporter-symbols-gtest"
+            ]
+
         # Proxy some variables as-is until we have richer classes to represent
         # them. We should aim to keep this set small because it violates the
         # desired abstraction of the build definition away from makefiles.

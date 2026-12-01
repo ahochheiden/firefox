@@ -407,13 +407,6 @@ $(ASOBJS):
 	$(call BUILDSTATUS,END_Object $@)
 endif
 
-# Binaries installed into dist/bin/gtest (the gtest libxul and the libraries
-# its tests load) are only used by gtest runs. Keep their symbols out of the
-# main symbols archive, so that other tasks don't have to download them.
-ifneq (,$(filter $(DIST)/bin/gtest%,$(FINAL_TARGET)))
-DUMP_SYMBOLS_FLAGS += --symbols-dir=crashreporter-symbols-gtest
-endif
-
 ifneq (,$(RUST_TESTS)$(RUST_LIBRARY_FILE)$(HOST_RUST_LIBRARY_FILE)$(RUST_PROGRAMS)$(HOST_RUST_PROGRAMS))
 include $(MOZILLA_DIR)/config/makefiles/rust.mk
 endif
