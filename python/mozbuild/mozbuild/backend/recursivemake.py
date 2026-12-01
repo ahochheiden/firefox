@@ -2672,10 +2672,6 @@ class RecursiveMakeBackend(MakeBackend):
             "nonstatic_webidl_files := %s"
             % " ".join(sorted(webidls.all_non_static_basenames()))
         )
-        mk.add_statement(
-            "test_sources := %s"
-            % " ".join(sorted("%sBinding.cpp" % s for s in webidls.all_test_stems()))
-        )
 
         # Add rules to preprocess bindings.
         # This should ideally be using PP_TARGETS. However, since the input
@@ -2716,8 +2712,12 @@ class RecursiveMakeBackend(MakeBackend):
             backend_file.write(f"CPPSRCS += {f}\n")
         backend_file.write("CPPSRCS += $(unified_binding_cpp_files)\n")
 
-        # Add the test directory to the compile graph.
         if self.environment.substs.get("ENABLE_TESTS"):
+            test_backend_file = self._backend_files[mozpath.join(bindings_dir, "test")]
+            for f in webidls.all_test_cpp_basenames():
+                test_backend_file.write(f"CPPSRCS += ../{f}\n")
+
+            # Add the test directory to the compile graph.
             self._compile_graph[
                 mozpath.join(
                     mozpath.relpath(bindings_dir, self.environment.topobjdir),

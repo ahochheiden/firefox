@@ -189,6 +189,48 @@ class TestCompileDBBackends(BackendTester):
             + ["-xc", "-ferror-limit=0", f"{env.topsrcdir}/foo.h"],
         )
 
+    def test_database_webidl_test_sources(self):
+        env = self._get_environment("database", substs={"ENABLE_TESTS": "1"})
+        backend = CompileDBBackend(env)
+
+        bindings_dir = mozpath.join(env.topobjdir, "dom", "bindings")
+        test_dir = mozpath.join(bindings_dir, "test")
+        backend._envs[test_dir] = env
+
+        class FakeWebIDLCollection:
+            def all_test_cpp_basenames(self):
+                return ["TestFooBinding.cpp"]
+
+        backend._handle_webidl_build(
+            bindings_dir,
+            [],
+            FakeWebIDLCollection(),
+            expected_build_output_files=[],
+            global_define_files=[],
+        )
+        backend.consume([])
+
+        with open(os.path.join(env.topobjdir, "compile_commands.json")) as fh:
+            compile_db = json.load(fh)
+
+        self.assertEqual(
+            compile_db,
+            [
+                {
+                    "directory": test_dir,
+                    "arguments": [
+                        "clang++",
+                        "-o",
+                        "/dev/null",
+                        "-c",
+                        "-ferror-limit=0",
+                        f"{bindings_dir}/TestFooBinding.cpp",
+                    ],
+                    "file": f"{bindings_dir}/TestFooBinding.cpp",
+                },
+            ],
+        )
+
     def test_clangd(self):
         """Ensure we can generate a `compile_commands.json` and that is correct.
         in order to be used by ClandBackend"""
