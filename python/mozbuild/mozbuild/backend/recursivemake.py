@@ -1512,8 +1512,8 @@ class RecursiveMakeBackend(MakeBackend):
     def _process_program(self, obj, backend_file):
         program = self._pretty_path(obj.output_path, backend_file)
         backend_file.write(f"PROGRAM = {program}\n")
-        if not obj.cxx_link and not self.environment.bin_suffix:
-            backend_file.write("PROG_IS_C_ONLY_%s := 1\n" % obj.program)
+        if obj.c_only_link:
+            backend_file.write(f"PROG_IS_C_ONLY_{obj.program} := 1\n")
         self._add_link_flags(
             program, "LDFLAGS", obj.lto_object_path_flags, backend_file
         )
@@ -1669,7 +1669,7 @@ class RecursiveMakeBackend(MakeBackend):
                     backend_file,
                 )
             assert obj.cxx_link
-        elif not obj.cxx_link and not self.environment.bin_suffix:
+        elif obj.c_only_link:
             backend_file.write(f"PROG_IS_C_ONLY_{obj.program} := 1\n")
         self._add_link_flags(
             obj.program, "LDFLAGS", obj.lto_object_path_flags, backend_file
