@@ -2666,7 +2666,6 @@ class RecursiveMakeBackend(MakeBackend):
                     mozpath.relpath(f, include_dir)
                 )
 
-        # We pass WebIDL info to make via a completely generated make file.
         mk = Makefile()
         mk.add_statement(
             "nonstatic_webidl_files := %s"
@@ -2703,11 +2702,8 @@ class RecursiveMakeBackend(MakeBackend):
             unified_files_makefile_variable="unified_binding_cpp_files",
         )
 
-        webidls_mk = mozpath.join(bindings_dir, "webidlsrcs.mk")
-        with self._write_file(webidls_mk) as fh:
-            mk.dump(fh, removal_guard=False)
-
         backend_file = self._get_backend_file_for(webidls)
+        mk.dump(backend_file.fh, removal_guard=False)
         for f in sorted(global_define_files):
             backend_file.write(f"CPPSRCS += {f}\n")
         backend_file.write("CPPSRCS += $(unified_binding_cpp_files)\n")
