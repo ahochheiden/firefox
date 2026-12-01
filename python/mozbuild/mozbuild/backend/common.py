@@ -382,6 +382,33 @@ def file_installs(obj, files):
                 yield "link", f, dest
 
 
+def add_test_installs(install_manifest, obj):
+    """Add what a test manifest installs to the install manifest of test files."""
+    # Don't allow files to be defined multiple times unless it is allowed.
+    # We currently allow duplicates for non-test files or test files if
+    # the manifest is listed as a duplicate.
+    for source, (dest, is_test) in obj.installs.items():
+        try:
+            install_manifest.add_link(source, dest)
+        except ValueError:
+            if not obj.dupe_manifest and is_test:
+                raise
+
+    for base, pattern, dest in obj.pattern_installs:
+        try:
+            install_manifest.add_pattern_link(base, pattern, dest)
+        except ValueError:
+            if not obj.dupe_manifest:
+                raise
+
+    for dest in obj.external_installs:
+        try:
+            install_manifest.add_optional_exists(dest)
+        except ValueError:
+            if not obj.dupe_manifest:
+                raise
+
+
 def record_chrome_manifest_entry(entries, obj):
     """Collect a registration under the manifest it is written to.
 

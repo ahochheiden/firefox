@@ -9,6 +9,7 @@ import mozpack.path as mozpath
 from mozpack.manifests import InstallManifest
 
 from mozbuild.backend.base import PartialBackend
+from mozbuild.backend.common import add_test_installs
 from mozbuild.frontend.data import TestManifest
 
 
@@ -20,6 +21,7 @@ class TestManifestBackend(PartialBackend):
         self.installs_by_path = defaultdict(list)
         self.deferred_installs = set()
         self.manifest_defaults = {}
+        self.test_files = InstallManifest()
 
         # Add config.status so performing a build will invalidate this backend.
         self.backend_input_files.add(
@@ -50,6 +52,7 @@ class TestManifestBackend(PartialBackend):
             self.add(test, obj.flavor, obj.topsrcdir)
         self.add_defaults(obj.manifest)
         self.add_installs(obj, obj.topsrcdir)
+        add_test_installs(self.test_files, obj)
 
     def consume_finished(self):
         topobjdir = self.environment.topobjdir
@@ -76,21 +79,10 @@ class TestManifestBackend(PartialBackend):
                 protocol=2,
             )
 
-        install_manifest = InstallManifest()
-        for installs in self.installs_by_path.values():
-            for install_info in installs:
-                try:
-                    if len(install_info) == 3:
-                        install_manifest.add_pattern_link(*install_info)
-                    elif len(install_info) == 2:
-                        install_manifest.add_link(*install_info)
-                except ValueError:
-                    pass
-
         with self._write_file(
             mozpath.join(topobjdir, "_build_manifests", "install", "_test_files")
         ) as fh:
-            install_manifest.write(fileobj=fh)
+            self.test_files.write(fileobj=fh)
 
     def add(self, t, flavor, topsrcdir):
         t = dict(t)

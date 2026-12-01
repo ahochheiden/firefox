@@ -21,6 +21,7 @@ from mozbuild.backend.common import (
     PREBUILT_LIBRARY_SUFFIXES,
     TARGET_ACTIONS,
     add_preprocess_entry,
+    add_test_installs,
     chrome_manifest_contents,
     configured_defines,
     file_installs,
@@ -1866,31 +1867,7 @@ class RecursiveMakeBackend(MakeBackend):
         for source in obj.source_relpaths:
             self.backend_input_files.add(mozpath.join(obj.topsrcdir, source))
 
-        # Don't allow files to be defined multiple times unless it is allowed.
-        # We currently allow duplicates for non-test files or test files if
-        # the manifest is listed as a duplicate.
-        for source, (dest, is_test) in obj.installs.items():
-            try:
-                self._install_manifests["_test_files"].add_link(source, dest)
-            except ValueError:
-                if not obj.dupe_manifest and is_test:
-                    raise
-
-        for base, pattern, dest in obj.pattern_installs:
-            try:
-                self._install_manifests["_test_files"].add_pattern_link(
-                    base, pattern, dest
-                )
-            except ValueError:
-                if not obj.dupe_manifest:
-                    raise
-
-        for dest in obj.external_installs:
-            try:
-                self._install_manifests["_test_files"].add_optional_exists(dest)
-            except ValueError:
-                if not obj.dupe_manifest:
-                    raise
+        add_test_installs(self._install_manifests["_test_files"], obj)
 
         m = self._test_manifests.setdefault(obj.flavor, (obj.install_prefix, set()))
         m[1].add(obj.manifest_obj_relpath)
