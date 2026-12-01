@@ -1607,8 +1607,6 @@ class TestRecursiveMakeBackend(BackendTester):
         )
 
     def test_ipdl_sources(self):
-        """Test that PREPROCESSED_IPDL_SOURCES and IPDL_SOURCES are written to
-        ipdlsrcs.mk correctly."""
         env = self._get_environment("ipdl_sources")
 
         # Use the ipdl directory as the IPDL root for testing.
@@ -1621,7 +1619,8 @@ class TestRecursiveMakeBackend(BackendTester):
 
         self._consume("ipdl_sources", RecursiveMakeBackend, env)
 
-        manifest_path = mozpath.join(ipdl_root, "ipdlsrcs.mk")
+        self.assertFalse(os.path.exists(mozpath.join(ipdl_root, "ipdlsrcs.mk")))
+        manifest_path = mozpath.join(ipdl_root, "backend.mk")
         lines = [l.strip() for l in open(manifest_path).readlines()]
 
         # Handle Windows paths correctly
@@ -1640,14 +1639,25 @@ class TestRecursiveMakeBackend(BackendTester):
         )
 
         self.maxDiff = None
+        deps = (
+            "backend.mk Makefile $(DEPTH)/config/autoconf.mk "
+            "$(topsrcdir)/config/config.mk"
+        )
+        preprocess = [
+            "$(RM) $@",
+            "$(call py_action,preprocessor $@,$(DEFINES) $(ACDEFINES) $< -o $@)",
+        ]
         expected = [
-            "ALL_IPDLSRCS := %s" % (" ".join(ipdlsrcs)),
-            "ALL_IPDLSRCS_FILE := %s" % ipdlsrcs_file_path,
-            "IPDLDIRS := %s %s/bar %s/foo" % (ipdl_root, topsrcdir, topsrcdir),
+            f"bar1.ipdl: {topsrcdir}/bar/bar1.ipdl {deps}",
+            *preprocess,
+            f"foo1.ipdl: {topsrcdir}/foo/foo1.ipdl {deps}",
+            *preprocess,
+            f"ALL_IPDLSRCS := {' '.join(ipdlsrcs)}",
+            f"ALL_IPDLSRCS_FILE := {ipdlsrcs_file_path}",
+            f"IPDLDIRS := {ipdl_root} {topsrcdir}/bar {topsrcdir}/foo",
         ]
 
-        found = [str for str in lines if str.startswith(("ALL_IPDLSRCS", "IPDLDIRS"))]
-        self.assertEqual(found, expected)
+        self.assertEqual(lines[2 : 2 + len(expected)], expected)
 
         # Check the ipdlsrcs.txt file was written correctly.
         self.assertTrue(ipdlsrcs_file_path, "ipdlsrcs.txt was written")
