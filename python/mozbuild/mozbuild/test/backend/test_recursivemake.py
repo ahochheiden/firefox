@@ -1413,6 +1413,7 @@ class TestRecursiveMakeBackend(BackendTester):
         backend = RecursiveMakeBackend(env)
 
         bindings_dir = mozpath.join(env.topobjdir, "dom", "bindings")
+        test_dir = mozpath.join(bindings_dir, "test")
         os.makedirs(bindings_dir, exist_ok=True)
 
         class FakeWebIDLCollection:
@@ -1424,9 +1425,6 @@ class TestRecursiveMakeBackend(BackendTester):
             def all_non_static_basenames(self):
                 return ["GeneratedFooBinding.cpp"]
 
-            def all_test_stems(self):
-                return ["TestFoo"]
-
             def all_preprocessed_sources(self):
                 return []
 
@@ -1435,12 +1433,14 @@ class TestRecursiveMakeBackend(BackendTester):
         ]
         global_define_files = ["RegisterBindings.cpp"]
 
+        backend._get_backend_file(FakeWebIDLCollection, test_dir)
         backend._handle_webidl_build(
             bindings_dir,
             unified_source_mapping,
             FakeWebIDLCollection(),
             expected_build_output_files=[],
             global_define_files=global_define_files,
+            test_sources=["TestBarBinding.cpp", "TestFooBinding.cpp"],
         )
 
         with open(mozpath.join(bindings_dir, "webidlsrcs.mk")) as fh:
@@ -1451,11 +1451,21 @@ class TestRecursiveMakeBackend(BackendTester):
         )
         self.assertNotIn("CPPSRCS", webidlsrcs_contents)
         self.assertNotIn("globalgen_sources", webidlsrcs_contents)
+        self.assertNotIn("test_sources", webidlsrcs_contents)
 
         backend_file = backend._backend_files[bindings_dir]
         backend_mk_contents = backend_file.fh.getvalue().decode("utf-8")
         self.assertIn("CPPSRCS += RegisterBindings.cpp", backend_mk_contents)
         self.assertIn("CPPSRCS += $(unified_binding_cpp_files)", backend_mk_contents)
+
+        test_backend_file = backend._backend_files[test_dir]
+        self.assertEqual(
+            test_backend_file.fh.getvalue().decode("utf-8").splitlines()[2:],
+            [
+                "CPPSRCS += ../TestBarBinding.cpp",
+                "CPPSRCS += ../TestFooBinding.cpp",
+            ],
+        )
 
     def test_test_support_files_tracked(self):
         env = self._consume("test-support-binaries-tracked", RecursiveMakeBackend)

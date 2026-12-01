@@ -1078,6 +1078,9 @@ class CommonBackend(BuildBackend):
             webidls,
             manager.expected_build_output_files(),
             manager.GLOBAL_DEFINE_FILES,
+            webidls.all_test_cpp_basenames()
+            if self.environment.substs.get("ENABLE_TESTS")
+            else (),
         )
 
     def _handle_xpcom_collection(self, manifests):
