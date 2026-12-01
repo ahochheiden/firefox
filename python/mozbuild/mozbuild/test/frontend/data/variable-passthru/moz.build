@@ -3,6 +3,8 @@
 
 DIST_INSTALL = False
 
+COMPILE_SYNTAX_ONLY = True
+
 DELAYLOAD_DLLS = ["foo.dll", "bar.dll"]
 
 DEFFILE = "baz.def"

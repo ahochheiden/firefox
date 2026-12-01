@@ -3009,6 +3009,16 @@ VARIABLES = {
            ``COMPILE_FLAGS`` or ``WASM_FLAGS`` are ordered after the library.
         """,
     ),
+    "COMPILE_SYNTAX_ONLY": (
+        bool,
+        bool,
+        """Whether the compiler only checks the sources of this directory and
+           writes no object file.
+
+           The sources are checked again when they or the compiler plugin
+           change.
+        """,
+    ),
     "EXTRA_DSO_LDOPTS": (
         List,
         list,

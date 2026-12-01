@@ -81,6 +81,8 @@ if CONFIG["ENABLE_CLANG_PLUGIN_ALPHA"]:
 DisableStlWrapping()
 NoVisibilityFlags()
 
+COMPILE_SYNTAX_ONLY = True
+
 # Build without any warning flags, and with clang verify flag for a
 # syntax-only build (no codegen), without a limit on the number of errors.
 COMPILE_FLAGS["OS_CXXFLAGS"] = [

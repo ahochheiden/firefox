@@ -201,6 +201,7 @@ class TestEmitterBasic(unittest.TestCase):
         self.assertIsInstance(objs[0], VariablePassthru)
 
         wanted = {
+            "COMPILE_SYNTAX_ONLY": True,
             "NO_DIST_INSTALL": True,
             "WIN32_EXE_LDFLAGS": ["-subsystem:console"],
         }
