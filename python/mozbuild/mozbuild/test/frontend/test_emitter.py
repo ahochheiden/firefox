@@ -507,6 +507,7 @@ class TestEmitterBasic(unittest.TestCase):
         reader = self.reader(
             "host-compile-flags",
             extra_substs={
+                "HOST_CPPFLAGS": ["-DHOST"],
                 "HOST_CXXFLAGS": ["-Wall", "-Werror"],
                 "HOST_CFLAGS": ["-Werror", "-Wall"],
                 "HOST_LDFLAGS": ["-Wl,--nostdlib"],
@@ -516,6 +517,9 @@ class TestEmitterBasic(unittest.TestCase):
             self.read_topsrcdir(reader)
         )
         self.assertIsInstance(host_flags, ComputedFlags)
+        computed = dict(host_flags.get_flags())
+        self.assertEqual(computed["HOST_CFLAGS"][:3], ["-DHOST", "-Werror", "-Wall"])
+        self.assertEqual(computed["HOST_CXXFLAGS"][:3], ["-DHOST", "-Wall", "-Werror"])
         self.assertEqual(
             host_flags.flags["HOST_CXXFLAGS"], reader.config.substs["HOST_CXXFLAGS"]
         )
