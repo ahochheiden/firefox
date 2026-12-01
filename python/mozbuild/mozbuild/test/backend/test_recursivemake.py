@@ -577,6 +577,7 @@ class TestRecursiveMakeBackend(BackendTester):
         lines = [l.strip() for l in open(backend_path).readlines()[2:]]
 
         expected = {
+            "COMPILE_SYNTAX_ONLY": ["COMPILE_SYNTAX_ONLY := 1"],
             "WIN32_EXE_LDFLAGS": ["WIN32_EXE_LDFLAGS += -subsystem:console"],
         }
 
