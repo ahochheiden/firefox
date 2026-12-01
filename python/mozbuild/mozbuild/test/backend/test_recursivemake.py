@@ -3102,6 +3102,23 @@ class TestRecursiveMakeBackend(BackendTester):
         m = InstallManifest(p)
         self.assertIn("testing/mochitest/tests/support-file.txt", m)
 
+    def test_test_manifests_same_test_files(self):
+        for name in (
+            "test-manifest-shared-support",
+            "test-manifests-duplicate-support-files",
+            "test-manifests-written",
+        ):
+            contents = []
+            for cls in (RecursiveMakeBackend, TestManifestBackend):
+                env = self._consume(name, cls)
+                with open(
+                    os.path.join(
+                        env.topobjdir, "_build_manifests", "install", "_test_files"
+                    )
+                ) as fh:
+                    contents.append(fh.read())
+            self.assertEqual(*contents)
+
     def test_install_manifests_package_tests(self):
         """Ensure test suites honor package_tests=False."""
         env = self._consume("test-manifests-package-tests", RecursiveMakeBackend)
