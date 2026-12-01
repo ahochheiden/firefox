@@ -26,6 +26,7 @@ from mozbuild.frontend.data import (
     GeneratedFile,
     HostLibrary,
     HostRustLibrary,
+    HostSimpleProgram,
     HostSources,
     IPDLCollection,
     JsShellArchive,
@@ -164,6 +165,32 @@ def objdir_preprocess_entries(obj, depdir, configured):
                     configured,
                 ),
             )
+
+
+CPP_UNIT_TESTS_INSTALL_TARGET = "dist/cppunittests"
+
+
+def linkable_install_target(obj):
+    """Where the build installs a copy of what a linkable produces, relative to
+    the object directory, or None when it installs none.
+
+    That is a simple or Rust program, the import library of a shared library,
+    or a static library archive. A C++ unit test is also installed in
+    ``CPP_UNIT_TESTS_INSTALL_TARGET``.
+    """
+    if isinstance(obj, (SimpleProgram, HostSimpleProgram, BaseRustProgram)):
+        if not obj.installed:
+            return None
+        return "dist/host/bin" if obj.KIND == "host" else obj.install_target
+    if isinstance(obj, SharedLibrary):
+        if obj.config.substs.get("OS_ARCH") != "WINNT" or not obj.installed:
+            return None
+        subdir = obj._context["DIST_SUBDIR"]
+        return mozpath.join("dist/lib", subdir) if subdir else "dist/lib"
+    if isinstance(obj, StaticLibrary):
+        if obj.build_static_lib_archive and obj._context.get("DIST_INSTALL"):
+            return "dist/lib"
+    return None
 
 
 def pattern_link_parts(source):

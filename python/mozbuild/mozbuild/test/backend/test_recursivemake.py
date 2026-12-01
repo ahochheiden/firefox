@@ -2141,6 +2141,10 @@ class TestRecursiveMakeBackend(BackendTester):
             f"CARGO_TARGET_DIR := {env.topobjdir}",
             "RUST_PROGRAMS += $(DEPTH)/i686-pc-windows-msvc/release/test-program-features.exe",
             "RUST_CARGO_PROGRAMS += test-program-features",
+            "RUST_PROGRAMS_EXECUTABLES += $(DEPTH)/i686-pc-windows-msvc/release/test-program-features.exe",
+            "RUST_PROGRAMS_DEST := $(DEPTH)/dist/bin",
+            "RUST_PROGRAMS_TARGET := target",
+            "INSTALL_TARGETS += RUST_PROGRAMS",
             self._cargo_deps("CARGO_PROGRAM_DEPS", ".cargo-program-spec.json"),
         ]
 
@@ -2180,6 +2184,10 @@ class TestRecursiveMakeBackend(BackendTester):
             f"CARGO_TARGET_DIR := {env.topobjdir}",
             "HOST_RUST_PROGRAMS += $(DEPTH)/i686-pc-windows-msvc/release/test-host-program-features.exe",
             "HOST_RUST_CARGO_PROGRAMS += test-host-program-features",
+            "HOST_RUST_PROGRAMS_EXECUTABLES += $(DEPTH)/i686-pc-windows-msvc/release/test-host-program-features.exe",
+            "HOST_RUST_PROGRAMS_DEST := $(DEPTH)/dist/host/bin",
+            "HOST_RUST_PROGRAMS_TARGET := host",
+            "INSTALL_TARGETS += HOST_RUST_PROGRAMS",
             self._cargo_deps(
                 "CARGO_HOST_PROGRAM_DEPS", ".cargo-host-program-spec.json"
             ),
@@ -2204,6 +2212,10 @@ class TestRecursiveMakeBackend(BackendTester):
             "CARGO_TARGET_DIR := %s" % env.topobjdir,
             "RUST_PROGRAMS += $(DEPTH)/i686-pc-windows-msvc/release/target.exe",
             "RUST_CARGO_PROGRAMS += target",
+            "RUST_PROGRAMS_EXECUTABLES += $(DEPTH)/i686-pc-windows-msvc/release/target.exe",
+            "RUST_PROGRAMS_DEST := $(DEPTH)/dist/bin",
+            "RUST_PROGRAMS_TARGET := target",
+            "INSTALL_TARGETS += RUST_PROGRAMS",
             "module.rc: $(topsrcdir)/config/create_rc.py",
             "$(call BUILDSTATUS,START_Rc $@)",
             "$(PYTHON3) $(topsrcdir)/config/create_rc.py '' --include '' "
@@ -2214,6 +2226,10 @@ class TestRecursiveMakeBackend(BackendTester):
             *self.RES_RECIPE,
             "HOST_RUST_PROGRAMS += $(DEPTH)/i686-pc-windows-msvc/release/host.exe",
             "HOST_RUST_CARGO_PROGRAMS += host",
+            "HOST_RUST_PROGRAMS_EXECUTABLES += $(DEPTH)/i686-pc-windows-msvc/release/host.exe",
+            "HOST_RUST_PROGRAMS_DEST := $(DEPTH)/dist/host/bin",
+            "HOST_RUST_PROGRAMS_TARGET := host",
+            "INSTALL_TARGETS += HOST_RUST_PROGRAMS",
             self._cargo_deps(
                 "CARGO_PROGRAM_DEPS",
                 ".cargo-program-spec.json",
@@ -2279,9 +2295,12 @@ class TestRecursiveMakeBackend(BackendTester):
             f"CARGO_TARGET_DIR := {env.topobjdir}",
             "HOST_RUST_PROGRAMS += $(DEPTH)/i686-pc-windows-msvc/release/test-host-program-output-category.exe",
             "HOST_RUST_CARGO_PROGRAMS += test-host-program-output-category",
+            "HOST_RUST_PROGRAMS_EXECUTABLES += $(DEPTH)/i686-pc-windows-msvc/release/test-host-program-output-category.exe",
+            "HOST_RUST_PROGRAMS_DEST := $(DEPTH)/dist/host/bin",
+            "HOST_RUST_PROGRAMS_TARGET := test-category",
+            "INSTALL_TARGETS += HOST_RUST_PROGRAMS",
             "test-category:: $(DEPTH)/i686-pc-windows-msvc/release/test-host-program-output-category.exe",
             "MOZBUILD_NON_DEFAULT_TARGETS += $(DEPTH)/i686-pc-windows-msvc/release/test-host-program-output-category.exe",
-            "HOST_RUST_PROGRAM_OUTPUT_CATEGORY := test-category",
             self._cargo_deps(
                 "CARGO_HOST_PROGRAM_DEPS", ".cargo-host-program-spec.json"
             ),
@@ -2647,9 +2666,10 @@ class TestRecursiveMakeBackend(BackendTester):
             self._cpp_unit_tests_lines(),
             [
                 "SIMPLE_PROGRAMS += TestOne",
+                "INSTALL_TARGETS += PROGRAMS",
                 "CPP_UNIT_TESTS += TestOne",
                 "CPP_UNIT_TESTS_FILES += TestOne",
-                "CPP_UNIT_TESTS_DEST := $(DIST)/cppunittests",
+                "CPP_UNIT_TESTS_DEST := $(DEPTH)/dist/cppunittests",
                 "CPP_UNIT_TESTS_TARGET := target",
                 "INSTALL_TARGETS += CPP_UNIT_TESTS",
                 "SIMPLE_PROGRAMS += TestTwo",
@@ -2666,6 +2686,28 @@ class TestRecursiveMakeBackend(BackendTester):
         self._consume("program-paths", RecursiveMakeBackend, env=env)
         with open(os.path.join(env.topobjdir, "dist-bin-simple", "backend.mk")) as fh:
             return fh.read()
+
+    def test_simple_programs_install(self):
+        env = self._consume("program-paths", RecursiveMakeBackend)
+
+        def install_lines(subdir):
+            with open(os.path.join(env.topobjdir, subdir, "backend.mk")) as fh:
+                return [
+                    l
+                    for l in fh.read().splitlines()
+                    if l.startswith(("PROGRAMS_", "INSTALL_TARGETS"))
+                ]
+
+        self.assertEqual(
+            install_lines("dist-bin-simple"),
+            [
+                "PROGRAMS_EXECUTABLES += simple.prog",
+                "PROGRAMS_DEST := $(DEPTH)/dist/bin",
+                "PROGRAMS_TARGET := target",
+                "INSTALL_TARGETS += PROGRAMS",
+            ],
+        )
+        self.assertEqual(install_lines("not-installed-simple"), [])
 
     def test_simple_programs_profile_generate(self):
         self.assertIn("simple.prog_OBJS", self._simple_programs_backend_mk())
@@ -2783,7 +2825,7 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertIn("LIBRARY := $(REAL_LIBRARY)", lines)
         self.assertIn("frob.a_OBJS := frob1.o", lines)
         self.assertIn("STATIC_LIB_FILES := $(REAL_LIBRARY)", lines)
-        self.assertIn("STATIC_LIB_DEST := $(DIST)/lib", lines)
+        self.assertIn("STATIC_LIB_DEST := $(DEPTH)/dist/lib", lines)
         self.assertIn("STATIC_LIB_TARGET := target", lines)
         self.assertIn("INSTALL_TARGETS += STATIC_LIB", lines)
 
@@ -2810,7 +2852,7 @@ class TestRecursiveMakeBackend(BackendTester):
             backend = [l.strip() for l in fh.readlines()]
 
         self.assertIn("LIBRARY := $(REAL_LIBRARY)", backend)
-        self.assertIn("STATIC_LIB_DEST := $(DIST)/lib", backend)
+        self.assertIn("STATIC_LIB_DEST := $(DEPTH)/dist/lib", backend)
         # Without the target tier the install defaults to libs, which runs
         # after cargo has already looked for the archive in dist/lib.
         self.assertIn("STATIC_LIB_TARGET := target", backend)
@@ -3000,6 +3042,15 @@ class TestRecursiveMakeBackend(BackendTester):
             lines = fh.readlines()
         self.assertIn("HOST_SIMPLE_PROGRAMS += host_asimple\n", lines)
         self.assertIn("HOST_CPP_PROG_LINK := 1\n", lines)
+        self.assertEqual(
+            [l for l in lines if l.startswith(("HOST_PROGRAMS_", "INSTALL_TARGETS"))],
+            [
+                "HOST_PROGRAMS_EXECUTABLES += host_asimple\n",
+                "HOST_PROGRAMS_DEST := $(DEPTH)/dist/host/bin\n",
+                "HOST_PROGRAMS_TARGET := host\n",
+                "INSTALL_TARGETS += HOST_PROGRAMS\n",
+            ],
+        )
 
     def _windows_shared_lib_dso_ldopts(self, cc_type, subdir="dist-bin", **substs):
         return self._shared_lib_dso_ldopts(
@@ -3258,7 +3309,7 @@ class TestRecursiveMakeBackend(BackendTester):
             {
                 "": [
                     "CPP_UNIT_TESTS_PDB_FILES += TestOne.pdb",
-                    "CPP_UNIT_TESTS_PDB_DEST = $(DIST)/cppunittests",
+                    "CPP_UNIT_TESTS_PDB_DEST = $(DEPTH)/dist/cppunittests",
                     "CPP_UNIT_TESTS_PDB_TARGET = syms",
                     "INSTALL_TARGETS += CPP_UNIT_TESTS_PDB",
                     "MAIN_PDB_FILES += TestOne.pdb",
@@ -3433,7 +3484,7 @@ class TestRecursiveMakeBackend(BackendTester):
                 return fh.read()
 
         self.assertIn(
-            "IMPORT_LIB_DEST = $(DIST)/lib$(DIST_SUBDIR:%=/%)\n",
+            "IMPORT_LIB_DEST := $(DEPTH)/dist/lib/foo\n",
             backend_mk("dist-subdir"),
         )
         self.assertNotIn("IMPORT_LIB_DEST", backend_mk("not-installed"))
