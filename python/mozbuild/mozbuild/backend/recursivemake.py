@@ -1592,7 +1592,7 @@ class RecursiveMakeBackend(MakeBackend):
         substs = self.environment.substs
         if substs.get("MOZ_COPY_PDBS"):
             self._add_pdb_install(
-                "MAIN_PDB", target, "?= $(FINAL_TARGET)", backend_file
+                "MAIN_PDB", target, f":= $(DEPTH)/{obj.install_target}", backend_file
             )
         elif substs.get("MOZ_CRASHREPORTER"):
             track = f"{mozpath.basename(target)}_syms.track"
