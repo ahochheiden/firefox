@@ -3549,20 +3549,26 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(
             self._syms_lines(
                 "program-paths",
-                ("dist-bin", "dist-bin-simple"),
+                ("dist-bin", "dist-bin-simple", "dist-subdir"),
                 MOZ_CRASHREPORTER="1",
                 MOZ_COPY_PDBS="1",
             ),
             {
                 "dist-bin": [
                     "MAIN_PDB_FILES += $(DEPTH)/dist/bin/dist-bin.pdb",
-                    "MAIN_PDB_DEST ?= $(FINAL_TARGET)",
+                    "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
                     "MAIN_PDB_TARGET = syms",
                     "INSTALL_TARGETS += MAIN_PDB",
                 ],
                 "dist-bin-simple": [
                     "MAIN_PDB_FILES += simple.pdb",
-                    "MAIN_PDB_DEST ?= $(FINAL_TARGET)",
+                    "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
+                    "MAIN_PDB_TARGET = syms",
+                    "INSTALL_TARGETS += MAIN_PDB",
+                ],
+                "dist-subdir": [
+                    "MAIN_PDB_FILES += $(DEPTH)/dist/bin/foo/dist-subdir.pdb",
+                    "MAIN_PDB_DEST := $(DEPTH)/dist/bin/foo",
                     "MAIN_PDB_TARGET = syms",
                     "INSTALL_TARGETS += MAIN_PDB",
                 ],
@@ -3579,7 +3585,7 @@ class TestRecursiveMakeBackend(BackendTester):
                     "CPP_UNIT_TESTS_PDB_TARGET = syms",
                     "INSTALL_TARGETS += CPP_UNIT_TESTS_PDB",
                     "MAIN_PDB_FILES += TestOne.pdb",
-                    "MAIN_PDB_DEST ?= $(FINAL_TARGET)",
+                    "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
                     "MAIN_PDB_TARGET = syms",
                     "INSTALL_TARGETS += MAIN_PDB",
                     "CPP_UNIT_TESTS_PDB_FILES += TestTwo.pdb",
