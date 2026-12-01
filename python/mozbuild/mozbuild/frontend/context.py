@@ -3009,6 +3009,17 @@ VARIABLES = {
            ``COMPILE_FLAGS`` or ``WASM_FLAGS`` are ordered after the library.
         """,
     ),
+    "COMPILE_SYNTAX_ONLY": (
+        bool,
+        bool,
+        """Whether the compile flags of this directory make the compiler check
+           the sources without writing object files, as ``-fsyntax-only``
+           does.
+
+           The build then writes placeholder object files, and checks the
+           sources again when they or the compiler plugin change.
+        """,
+    ),
     "EXTRA_DSO_LDOPTS": (
         List,
         list,
