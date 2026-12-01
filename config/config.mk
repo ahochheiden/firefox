@@ -133,15 +133,6 @@ HOST_CXX_LDFLAGS = $(COMPUTED_HOST_LDFLAGS) $(COMPUTED_HOST_CXX_LDFLAGS)
 WASM_CFLAGS = $(COMPUTED_WASM_CFLAGS) $(_DEPEND_CFLAGS)
 WASM_CXXFLAGS = $(COMPUTED_WASM_CXXFLAGS) $(_DEPEND_CFLAGS)
 
-# We only add color flags if neither the flag to disable color
-# (e.g. "-fno-color-diagnostics" nor a flag to control color
-# (e.g. "-fcolor-diagnostics=never") is present.
-define colorize_flags
-ifeq (,$(filter $(COLOR_CFLAGS:-f%=-fno-%),$$(1))$(findstring $(COLOR_CFLAGS),$$(1)))
-$(1) += $(COLOR_CFLAGS)
-endif
-endef
-
 color_flags_vars := \
   COMPILE_CFLAGS \
   COMPILE_CXXFLAGS \
@@ -151,15 +142,8 @@ color_flags_vars := \
   WASM_CXXFLAGS \
   $(NULL)
 
-ifdef MACH_STDOUT_ISATTY
-ifdef COLOR_CFLAGS
-# TODO Bug 1319166 - iTerm2 interprets some bytes  sequences as a
-# request to show a print dialog. Don't enable color on iTerm2 until
-# a workaround is in place.
-ifneq ($(TERM_PROGRAM),iTerm.app)
-$(foreach var,$(color_flags_vars),$(eval $(call colorize_flags,$(var))))
-endif
-endif
+ifdef MOZ_COLOR_CFLAGS
+$(foreach var,$(color_flags_vars),$(eval $(var) += $(MOZ_COLOR_CFLAGS)))
 endif
 
 #
