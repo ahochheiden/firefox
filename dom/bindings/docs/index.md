@@ -90,10 +90,6 @@ Working with test interfaces
   These interfaces need to be generated as part of the build. These
   interfaces should not be exported or packaged.
 
-  There is a `compiletests` make target in `dom/bindings` that
-  isn't part of the build that facilitates turnkey code generation
-  and test file compilation.
-
 Minimal rebuilds
 
 : Reprocessing every output for every change is expensive. So we don't
