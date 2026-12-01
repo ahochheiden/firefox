@@ -201,7 +201,6 @@ class TestEmitterBasic(unittest.TestCase):
         self.assertIsInstance(objs[0], VariablePassthru)
 
         wanted = {
-            "NO_DIST_INSTALL": True,
             "WIN32_EXE_LDFLAGS": ["-subsystem:console"],
         }
 
@@ -2389,10 +2388,9 @@ class TestEmitterBasic(unittest.TestCase):
         reader = self.reader("test-install-shared-lib")
         objs = self.read_topsrcdir(reader)
         self.assertIsInstance(objs[0], TestHarnessFiles)
-        self.assertIsInstance(objs[1], VariablePassthru)
-        self.assertIsInstance(objs[2], ComputedFlags)
-        self.assertIsInstance(objs[3], SharedLibrary)
-        self.assertIsInstance(objs[4], ComputedFlags)
+        self.assertIsInstance(objs[1], ComputedFlags)
+        self.assertIsInstance(objs[2], SharedLibrary)
+        self.assertIsInstance(objs[3], ComputedFlags)
         for path, files in objs[0].files.walk():
             for f in files:
                 self.assertEqual(str(f), "!libfoo.so")

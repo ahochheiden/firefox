@@ -198,8 +198,6 @@ target-objects: $(OBJS) $(PROGOBJS) $(filter-out $(MOZBUILD_NON_DEFAULT_TARGETS)
 host-objects: $(HOST_OBJS) $(HOST_PROGOBJS) $(HOST_RUST_LIBRARY_FILE)
 
 syms::
-
-include $(MOZILLA_DIR)/config/makefiles/target_binaries.mk
 endif
 
 alltags:

@@ -1471,8 +1471,6 @@ class TreeMetadataEmitter(LoggingMixin):
         dist_install = context["DIST_INSTALL"]
         if dist_install is True:
             passthru.variables["DIST_INSTALL"] = True
-        elif dist_install is False:
-            passthru.variables["NO_DIST_INSTALL"] = True
 
         # Ideally, this should be done in templates, but this is difficult at
         # the moment because USE_STATIC_MSVCRT can be set after a template
