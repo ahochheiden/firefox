@@ -17,10 +17,12 @@ from mozshellutil import quote as shell_quote
 
 from mozbuild import frontend
 from mozbuild.backend.common import (
+    CPP_UNIT_TESTS_INSTALL_TARGET,
     TARGET_ACTIONS,
     add_preprocess_entry,
     chrome_manifest_contents,
     configured_defines,
+    linkable_install_target,
     locale_repack_description,
     objdir_preprocess_entries,
     pattern_link_dest,
@@ -1419,9 +1421,6 @@ class RecursiveMakeBackend(MakeBackend):
             backend_file.write("DIST_SUBDIR = %s\n" % (obj.subdir))
         backend_file.write(f"FINAL_TARGET = $(DEPTH)/{obj.target}\n")
 
-        if not obj.enabled:
-            backend_file.write("NO_DIST_INSTALL := 1\n")
-
     def _handle_idl_manager(self, manager):
         self._write_xpidl_list_files(manager)
         build_files = self._install_manifests["xpidl"]
@@ -1609,13 +1608,17 @@ class RecursiveMakeBackend(MakeBackend):
         backend_file.write_once("CARGO_TARGET_DIR := %s\n" % target_dir)
         backend_file.write("%s += $(DEPTH)/%s\n" % (target_variable, obj.location))
         backend_file.write("%s += %s\n" % (target_cargo_variable, obj.name))
+        self._add_program_install(
+            target_variable,
+            obj.output_category or obj.KIND,
+            obj,
+            f"$(DEPTH)/{obj.location}",
+            backend_file,
+        )
         self._add_dump_syms_target(obj, f"$(DEPTH)/{obj.location}", backend_file)
         if obj.output_category:
             program_target = f"$(DEPTH)/{obj.location}"
             self._process_non_default_target(obj, program_target, backend_file)
-            backend_file.write_once(
-                f"{obj.OUTPUT_CATEGORY_VAR} := {obj.output_category}\n"
-            )
 
     def _process_rust_program(self, obj, backend_file):
         self._process_rust_program_base(
@@ -1650,21 +1653,30 @@ class RecursiveMakeBackend(MakeBackend):
         backend_file.write_once("CARGO_FILE := $(srcdir)/Cargo.toml\n")
         backend_file.write_once("RUST_TESTS := %s\n" % " ".join(obj.names))
 
+    def _add_program_install(self, category, tier, obj, program, backend_file):
+        if dest := linkable_install_target(obj):
+            backend_file.write(f"{category}_EXECUTABLES += {program}\n")
+            backend_file.write_once(f"{category}_DEST := $(DEPTH)/{dest}\n")
+            backend_file.write_once(f"{category}_TARGET := {tier}\n")
+            backend_file.write_once(f"INSTALL_TARGETS += {category}\n")
+
     def _process_simple_program(self, obj, backend_file):
         backend_file.write(f"SIMPLE_PROGRAMS += {obj.program}\n")
+        self._add_program_install("PROGRAMS", "target", obj, obj.program, backend_file)
         if obj.is_unit_test:
             # Compile the tests along with the other SIMPLE_PROGRAMS, and also
             # install them to $(DIST)/cppunittests.
+            unit_tests_dest = f"$(DEPTH)/{CPP_UNIT_TESTS_INSTALL_TARGET}"
             backend_file.write(f"CPP_UNIT_TESTS += {obj.program}\n")
             backend_file.write(f"CPP_UNIT_TESTS_FILES += {obj.program}\n")
-            backend_file.write_once("CPP_UNIT_TESTS_DEST := $(DIST)/cppunittests\n")
+            backend_file.write_once(f"CPP_UNIT_TESTS_DEST := {unit_tests_dest}\n")
             backend_file.write_once("CPP_UNIT_TESTS_TARGET := target\n")
             backend_file.write_once("INSTALL_TARGETS += CPP_UNIT_TESTS\n")
             if self.environment.substs.get("MOZ_COPY_PDBS"):
                 self._add_pdb_install(
                     "CPP_UNIT_TESTS_PDB",
                     obj.program,
-                    "= $(DIST)/cppunittests",
+                    f"= {unit_tests_dest}",
                     backend_file,
                 )
             assert obj.cxx_link
@@ -1679,6 +1691,9 @@ class RecursiveMakeBackend(MakeBackend):
 
     def _process_host_simple_program(self, obj, backend_file):
         backend_file.write(f"HOST_SIMPLE_PROGRAMS += {obj.program}\n")
+        self._add_program_install(
+            "HOST_PROGRAMS", "host", obj, obj.program, backend_file
+        )
         self._add_link_flags(
             obj.program, "HOST_LDFLAGS", obj.pdb_link_flags, backend_file
         )
@@ -1958,9 +1973,9 @@ class RecursiveMakeBackend(MakeBackend):
             backend_file.write("LIB_IS_C_ONLY := 1\n")
         if libdef.output_category:
             self._process_non_default_target(libdef, shared_lib, backend_file)
-        if self.environment.substs.get("OS_ARCH") == "WINNT" and libdef.installed:
+        if dest := linkable_install_target(libdef):
             backend_file.write("IMPORT_LIB_FILES := $(IMPORT_LIBRARY)\n")
-            backend_file.write("IMPORT_LIB_DEST = $(DIST)/lib$(DIST_SUBDIR:%=/%)\n")
+            backend_file.write(f"IMPORT_LIB_DEST := $(DEPTH)/{dest}\n")
             backend_file.write("IMPORT_LIB_TARGET := target\n")
             backend_file.write("INSTALL_TARGETS += IMPORT_LIB\n")
 
@@ -1970,9 +1985,9 @@ class RecursiveMakeBackend(MakeBackend):
         backend_file.write("REAL_LIBRARY := %s\n" % libdef.lib_name)
         if libdef.build_static_lib_archive:
             backend_file.write("LIBRARY := $(REAL_LIBRARY)\n")
-        if libdef.build_static_lib_archive and libdef._context.get("DIST_INSTALL"):
+        if dest := linkable_install_target(libdef):
             backend_file.write("STATIC_LIB_FILES := $(REAL_LIBRARY)\n")
-            backend_file.write("STATIC_LIB_DEST := $(DIST)/lib\n")
+            backend_file.write(f"STATIC_LIB_DEST := $(DEPTH)/{dest}\n")
             backend_file.write("STATIC_LIB_TARGET := target\n")
             backend_file.write("INSTALL_TARGETS += STATIC_LIB\n")
 

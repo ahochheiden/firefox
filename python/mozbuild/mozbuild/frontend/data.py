@@ -1365,7 +1365,7 @@ class UnifiedSources(BaseSources):
 class InstallationTarget(ContextDerived):
     """Describes the rules that affect where files get installed to."""
 
-    __slots__ = ("xpiname", "subdir", "target", "enabled")
+    __slots__ = ("xpiname", "subdir", "target")
 
     def __init__(self, context):
         ContextDerived.__init__(self, context)
@@ -1373,7 +1373,6 @@ class InstallationTarget(ContextDerived):
         self.xpiname = context.get("XPI_NAME", "")
         self.subdir = context.get("DIST_SUBDIR", "")
         self.target = context["FINAL_TARGET"]
-        self.enabled = context["DIST_INSTALL"] is not False
 
     def is_custom(self):
         """Returns whether or not the target is not derived from the default
