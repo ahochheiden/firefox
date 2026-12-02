@@ -617,6 +617,7 @@ class HostSimpleProgram(HostMixin, BaseProgram):
     SUFFIX_VAR = "HOST_BIN_SUFFIX"
     KIND = "host"
 
+    install_target = HostProgram.install_target
     pdb_link_flags = HostProgram.pdb_link_flags
 
     def source_files(self):
@@ -691,6 +692,8 @@ class HostRustProgram(BaseRustProgram):
     TARGET_SUBST_VAR = "RUST_HOST_TARGET"
     FEATURES_VAR = "HOST_RUST_PROGRAM_FEATURES"
     OUTPUT_CATEGORY_VAR = "HOST_RUST_PROGRAM_OUTPUT_CATEGORY"
+
+    install_target = HostProgram.install_target
 
 
 class RustTests(Linkable):

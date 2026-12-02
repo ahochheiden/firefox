@@ -2316,6 +2316,7 @@ class TestEmitterBasic(unittest.TestCase):
         self.assertIsInstance(host_ldflags, ComputedFlags)
         self.assertIsInstance(prog, HostRustProgram)
         self.assertEqual(prog.name, "some")
+        self.assertEqual(prog.install_target, "dist/host/bin")
 
     def test_host_rust_libraries(self):
         """Test HOST_RUST_LIBRARIES emission."""

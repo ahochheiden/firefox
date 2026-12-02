@@ -182,7 +182,7 @@ def linkable_install_target(obj):
     if isinstance(obj, (SimpleProgram, HostSimpleProgram, BaseRustProgram)):
         if not obj.installed:
             return None
-        return "dist/host/bin" if obj.KIND == "host" else obj.install_target
+        return obj.install_target
     if isinstance(obj, SharedLibrary):
         if obj.config.substs.get("OS_ARCH") != "WINNT" or not obj.installed:
             return None
