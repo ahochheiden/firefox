@@ -80,7 +80,7 @@ from ..frontend.data import (
     XPIDLModule,
 )
 from ..makeutil import Makefile
-from ..rust_commands import CARGO_CONFIG
+from ..rust_commands import CARGO_CONFIG, CARGO_LOCK
 from ..util import FileAvoidWrite, ensureParentDir, pairwise
 from .common import CommonBackend
 from .make import MakeBackend
@@ -1640,6 +1640,7 @@ class RecursiveMakeBackend(MakeBackend):
             mozpath.basename(path),
             "$(topsrcdir)/python/mozbuild/mozbuild/rust_commands.py",
             "$(topsrcdir)/python/mozbuild/mozbuild/action/run_cargo.py",
+            f"$(topsrcdir)/{CARGO_LOCK}",
             *(mozpath.relpath(i, backend_file.relobjdir) for i in command.inputs),
         ]
         var = f"CARGO_{command.kind.upper().replace('-', '_')}_DEPS"
