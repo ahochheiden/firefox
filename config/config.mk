@@ -95,7 +95,6 @@ FINAL_TARGET ?= $(DIST)/bin$(DIST_SUBDIR:%=/%)
 FINAL_TARGET_FROZEN := '$(FINAL_TARGET)'
 
 MKDIR ?= mkdir
-SLEEP ?= sleep
 TOUCH ?= touch
 
 # Overloaded by comm builds to refer to $(commtopsrcdir), so that
@@ -120,13 +119,6 @@ HOST_LDFLAGS = $(COMPUTED_HOST_LDFLAGS)
 
 include $(DEPTH)/config/compile-flags.mk
 include $(DEPTH)/config/link-flags.mk
-
-#
-# Name of the binary code directories
-#
-# Override defaults
-
-DEPENDENCIES	= .md
 
 # Export to propagate to link.exe and submake for third-party code.
 # Eventually, we'll want to just use -LIBPATH.
@@ -160,8 +152,6 @@ ifdef BUILDCACHE_DIR
 export BUILDCACHE_DIR
 endif
 
--include $(topsrcdir)/$(MOZ_BUILD_APP)/app-config.mk
-
 ######################################################################
 
 ifeq ($(OS_ARCH),Darwin)
@@ -192,8 +182,6 @@ install_cmd ?= $(INSTALL) $(1)
 
 # Use nsinstall in copy mode to install files on the system
 SYSINSTALL	= $(NSINSTALL) -t
-# This isn't necessarily true, just here
-sysinstall_cmd = install_cmd
 
 #
 # Localization build automation

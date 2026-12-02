@@ -6,13 +6,6 @@
 
 ifndef INCLUDED_AUTOTARGETS_MK #{
 
-# Conditional does not wrap the entire file so multiple
-# includes will be able to accumulate dependencies.
-
-###########################################################################
-#      AUTO_DEPS - A list of deps/targets drived from other macros.
-###########################################################################
-
 MKDIR ?= mkdir -p
 TOUCH ?= touch
 
@@ -43,9 +36,6 @@ slash_strip = \
     $(subst $(space),<--[**]-->,$(1))\
   )))
 
-# Extract directory path from a dependency file.
-mkdir_stem =$(foreach val,$(getargv),$(subst /.mkdir.done,$(NULL),$(val)))
-
 ## Generate timestamp file for threadsafe directory creation
 mkdir_deps =$(foreach dir,$(getargv),$(call slash_strip,$(dir)/.mkdir.done))
 
@@ -69,23 +59,6 @@ mkdir_deps =$(foreach dir,$(getargv),$(call slash_strip,$(dir)/.mkdir.done))
 
 INCLUDED_AUTOTARGETS_MK = 1
 endif #}
-
-
-## Accumulate deps and cleanup
-ifneq (,$(GENERATED_DIRS))
-  GENERATED_DIRS := $(strip $(sort $(GENERATED_DIRS)))
-  tmpauto :=$(call mkdir_deps,GENERATED_DIRS)
-  GENERATED_DIRS_DEPS +=$(tmpauto)
-endif
-
-#################################################################
-# One ring/dep to rule them all:
-#   config/rules.mk::all target is available by default
-#   Add $(AUTO_DEPS) as an explicit target dependency when needed.
-#################################################################
-
-AUTO_DEPS +=$(GENERATED_DIRS_DEPS)
-AUTO_DEPS := $(strip $(sort $(AUTO_DEPS)))
 
 # Complain loudly if deps have not loaded so getargv != $(NULL)
 $(call requiredfunction,getargv)
