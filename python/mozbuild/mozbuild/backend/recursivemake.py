@@ -521,7 +521,6 @@ class RecursiveMakeBackend(MakeBackend):
 
         if isinstance(obj, Linkable):
             add_test_support_file(self._install_manifests, obj)
-            self._process_relrhack(obj)
 
         if isinstance(obj, DirectoryTraversal):
             self._process_directory_traversal(obj, backend_file)
@@ -743,6 +742,8 @@ class RecursiveMakeBackend(MakeBackend):
         elif isinstance(obj, StaticLibrary):
             self._process_static_library(obj, backend_file)
             self._process_linked_libraries(obj, backend_file)
+            for o in obj.objs:
+                self._target_per_file[o] = (obj.relobjdir, f"{obj.KIND}-objects")
 
         elif isinstance(obj, SandboxedWasmLibrary):
             self._process_sandboxed_wasm_library(obj, backend_file)
@@ -1729,16 +1730,6 @@ class RecursiveMakeBackend(MakeBackend):
         if obj.cxx_link:
             backend_file.write_once("HOST_CPP_PROG_LINK := 1\n")
 
-    def _process_relrhack(self, obj):
-        if isinstance(
-            obj, (SimpleProgram, Program, SharedLibrary)
-        ) and obj.config.substs.get("RELRHACK"):
-            # When building with RELR-based ELF hack, we need to build the relevant parts
-            # before any target.
-            node = self._compile_graph[self._build_target_for_obj(obj)]
-            node.add("build/unix/elfhack/host")
-            node.add("build/unix/elfhack/inject/target-objects")
-
     def _process_locale_repack(self, obj, backend_file):
         self._get_backend_file(obj, obj.objdir).write_once(
             "".join(
@@ -2065,6 +2056,17 @@ class RecursiveMakeBackend(MakeBackend):
             backend_file.write_once(
                 f"{obj_target}: {self._pretty_path(dep, backend_file)}\n"
             )
+            # A file built in another directory also has to order that
+            # directory before the link.
+            if (
+                isinstance(dep, ObjDirPath)
+                and mozpath.dirname(dep.full_path) != obj.objdir
+            ):
+                self._post_process_dependencies.append((
+                    obj.relobjdir,
+                    mozpath.basename(self._build_target_for_obj(obj)),
+                    dep,
+                ))
 
         for lib in shared_libs:
             assert obj.KIND not in {"host", "wasm"}

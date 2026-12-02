@@ -199,6 +199,28 @@ class TreeMetadataEmitter(LoggingMixin):
         for o in emit_objs(objs):
             yield o
 
+    def _add_relrhack_link_deps(self):
+        # With RELRHACK, shared libraries link through the relrhack linker
+        # wrapper (RELRHACK_LDFLAGS), which injects the elfhack_inject object.
+        # Programs do not get RELRHACK_LDFLAGS.
+        linker = self._binaries.get(self.config.substs["RELRHACK_LINKER"])
+        inject = [
+            l for l in self._libs.get("elfhack_inject", []) if isinstance(l, Library)
+        ]
+        if not isinstance(linker, HostProgram) or len(inject) != 1:
+            raise Exception(
+                "RELRHACK is set, but the %s host program or the elfhack_inject "
+                "library is missing" % self.config.substs["RELRHACK_LINKER"]
+            )
+        topobjdir = self.config.topobjdir
+        deps = [
+            ObjDirPath(inject[0]._context, "!/" + mozpath.relpath(p, topobjdir))
+            for p in [linker.output_path.full_path] + inject[0].objs
+        ]
+        for lib in (l for libs in self._libs.values() for l in libs):
+            if isinstance(lib, SharedLibrary):
+                lib.extra_link_deps += deps
+
     def _emit_libs_derived(self, contexts):
         # First aggregate idl sources.
         webidl_attrs = [
@@ -275,6 +297,9 @@ class TreeMetadataEmitter(LoggingMixin):
         # ...and USE_LIBS linkage.
         for context, obj, variable in self._linkage:
             self._link_libraries(context, obj, variable, idl_sources)
+
+        if self.config.substs.get("RELRHACK"):
+            self._add_relrhack_link_deps()
 
         def recurse_refs(lib):
             for o in lib.refs:
