@@ -21,10 +21,12 @@ from mozbuild.backend.common import (
     INSTALL_MANIFEST_BASES,
     PREBUILT_LIBRARY_SUFFIXES,
     TARGET_ACTIONS,
+    add_chrome_manifests,
     add_file_installs,
+    add_generated_headers,
     add_preprocessed_file_installs,
     add_test_installs,
-    chrome_manifest_contents,
+    add_test_support_file,
     configured_defines,
     install_manifest_base,
     linkable_install_target,
@@ -41,8 +43,6 @@ from mozbuild.frontend.context import (
 )
 
 from ..frontend.data import (
-    BaseLibrary,
-    BaseProgram,
     BaseRustLibrary,
     ChromeManifestEntry,
     ComputedFlags,
@@ -493,7 +493,7 @@ class RecursiveMakeBackend(MakeBackend):
             self.consume_object(obj.defines)
 
         if isinstance(obj, Linkable):
-            self._process_test_support_file(obj)
+            add_test_support_file(self._install_manifests, obj)
             self._process_relrhack(obj)
 
         if isinstance(obj, DirectoryTraversal):
@@ -1337,7 +1337,7 @@ class RecursiveMakeBackend(MakeBackend):
             except ValueError:
                 pass
 
-        self._add_chrome_manifest_content()
+        add_chrome_manifests(self._install_manifests, self._manifest_entries)
 
         self._write_manifests("install", self._install_manifests)
         self._write_manifests("built", self._built_install_manifests)
@@ -1430,8 +1430,9 @@ class RecursiveMakeBackend(MakeBackend):
         for p in ("Makefile", "backend.mk", ".deps/.mkdir.done"):
             build_files.add_optional_exists(p)
 
-        for stem in manager.idl_stems():
-            self._install_manifests["dist_include"].add_optional_exists("%s.h" % stem)
+        add_generated_headers(
+            self._install_manifests, (f"{stem}.h" for stem in manager.idl_stems())
+        )
 
         for module in manager.modules:
             build_files.add_optional_exists(mozpath.join(".deps", "%s.pp" % module))
@@ -1711,24 +1712,6 @@ class RecursiveMakeBackend(MakeBackend):
             node = self._compile_graph[self._build_target_for_obj(obj)]
             node.add("build/unix/elfhack/host")
             node.add("build/unix/elfhack/inject/target-objects")
-
-    def _process_test_support_file(self, obj):
-        # Ensure test support programs and libraries are tracked by an
-        # install manifest for the benefit of the test packager.
-        if not obj.install_target.startswith("_tests"):
-            return
-
-        dest_basename = None
-        if isinstance(obj, BaseLibrary):
-            dest_basename = obj.lib_name
-        elif isinstance(obj, BaseProgram):
-            dest_basename = obj.program
-        if dest_basename is None:
-            return
-
-        self._install_manifests["_tests"].add_optional_exists(
-            mozpath.join(obj.install_target[len("_tests") + 1 :], dest_basename)
-        )
 
     def _process_locale_repack(self, obj, backend_file):
         self._get_backend_file(obj, obj.objdir).write_once(
@@ -2335,16 +2318,6 @@ class RecursiveMakeBackend(MakeBackend):
                 dest = mozpath.join(path, f.target_basename)
                 self._add_objdir_install_target(backend_file, "misc", f, dest)
 
-    def _add_chrome_manifest_content(self):
-        """Install every chrome manifest from the registrations it holds."""
-        for target, content in chrome_manifest_contents(self._manifest_entries):
-            base = mozpath.basedir(target, self.INSTALL_MANIFEST_BASES)
-            if not base:
-                raise Exception("Cannot install to " + target)
-            self._install_manifests[base.replace("/", "_")].add_content(
-                content, mozpath.relpath(target, base)
-            )
-
     def _process_macos_bundle(self, obj, backend_file):
         spec = obj.bundle
         resolved, inputs, spec_name = self._macos_bundle_specs[obj]
@@ -2515,11 +2488,14 @@ class RecursiveMakeBackend(MakeBackend):
         test_sources,
     ):
         include_dir = mozpath.join(self.environment.topobjdir, "dist", "include")
-        for f in expected_build_output_files:
-            if f.startswith(include_dir):
-                self._install_manifests["dist_include"].add_optional_exists(
-                    mozpath.relpath(f, include_dir)
-                )
+        add_generated_headers(
+            self._install_manifests,
+            (
+                mozpath.relpath(f, include_dir)
+                for f in expected_build_output_files
+                if f.startswith(include_dir)
+            ),
+        )
 
         mk = Makefile()
         mk.add_statement(
