@@ -2658,6 +2658,7 @@ class RecursiveMakeBackend(MakeBackend):
         webidls,
         expected_build_output_files,
         global_define_files,
+        test_sources,
     ):
         include_dir = mozpath.join(self.environment.topobjdir, "dist", "include")
         for f in expected_build_output_files:
@@ -2731,9 +2732,9 @@ class RecursiveMakeBackend(MakeBackend):
             "\t@$(TOUCH) $@\n"
         )
 
-        if self.environment.substs.get("ENABLE_TESTS"):
+        if test_sources:
             test_backend_file = self._backend_files[mozpath.join(bindings_dir, "test")]
-            for f in webidls.all_test_cpp_basenames():
+            for f in test_sources:
                 test_backend_file.write(f"CPPSRCS += ../{f}\n")
 
             # Add the test directory to the compile graph.

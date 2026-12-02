@@ -214,21 +214,21 @@ class CompileDBBackend(CommonBackend):
         webidls,
         expected_build_output_files,
         global_define_files,
+        test_sources,
     ):
         for f in unified_source_mapping:
             self._build_db_line(bindings_dir, None, self.environment, f[0], ".cpp")
         for f in global_define_files:
             self._build_db_line(bindings_dir, None, self.environment, f, ".cpp")
-        if self.environment.substs.get("ENABLE_TESTS"):
-            test_dir = mozpath.join(bindings_dir, "test")
-            for f in webidls.all_test_cpp_basenames():
-                self._build_db_line(
-                    test_dir,
-                    None,
-                    self.environment,
-                    mozpath.join(bindings_dir, f),
-                    ".cpp",
-                )
+        test_dir = mozpath.join(bindings_dir, "test")
+        for f in test_sources:
+            self._build_db_line(
+                test_dir,
+                None,
+                self.environment,
+                mozpath.join(bindings_dir, f),
+                ".cpp",
+            )
 
     COMPILERS = {
         ".c": "CC",

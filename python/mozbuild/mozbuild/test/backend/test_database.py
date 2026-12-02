@@ -190,23 +190,20 @@ class TestCompileDBBackends(BackendTester):
         )
 
     def test_database_webidl_test_sources(self):
-        env = self._get_environment("database", substs={"ENABLE_TESTS": "1"})
+        env = self._get_environment("database")
         backend = CompileDBBackend(env)
 
         bindings_dir = mozpath.join(env.topobjdir, "dom", "bindings")
         test_dir = mozpath.join(bindings_dir, "test")
         backend._envs[test_dir] = env
 
-        class FakeWebIDLCollection:
-            def all_test_cpp_basenames(self):
-                return ["TestFooBinding.cpp"]
-
         backend._handle_webidl_build(
             bindings_dir,
             [],
-            FakeWebIDLCollection(),
+            None,
             expected_build_output_files=[],
             global_define_files=[],
+            test_sources=["TestFooBinding.cpp"],
         )
         backend.consume([])
 

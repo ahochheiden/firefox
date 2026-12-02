@@ -1313,7 +1313,7 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(export_dirs, ["export_dirs := \n"])
 
     def _handle_webidl_build(self, **substs):
-        env = self._get_environment("stub0", substs={"ENABLE_TESTS": "1", **substs})
+        env = self._get_environment("stub0", substs=substs)
         backend = RecursiveMakeBackend(env)
 
         bindings_dir = mozpath.join(env.topobjdir, "dom", "bindings")
@@ -1327,9 +1327,6 @@ class TestRecursiveMakeBackend(BackendTester):
 
             def all_non_static_basenames(self):
                 return ["GeneratedFooBinding.cpp"]
-
-            def all_test_cpp_basenames(self):
-                return ["TestBarBinding.cpp", "TestFooBinding.cpp"]
 
             def all_preprocessed_sources(self):
                 return [mozpath.join(env.topsrcdir, "dom", "webidl", "Node.webidl")]
@@ -1346,6 +1343,7 @@ class TestRecursiveMakeBackend(BackendTester):
             FakeWebIDLCollection(),
             expected_build_output_files=[],
             global_define_files=global_define_files,
+            test_sources=["TestBarBinding.cpp", "TestFooBinding.cpp"],
         )
         return (
             env,
