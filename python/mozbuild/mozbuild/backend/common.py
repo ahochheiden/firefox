@@ -346,6 +346,20 @@ def locale_repack_description(obj):
     )
 
 
+def symbols_handling(obj):
+    """What the build does with the debug symbols of a binary: "copy" its
+    ``.pdb`` to the install target of the binary, "dump" its crash reporter
+    symbols, or None."""
+    if not obj.dump_syms:
+        return None
+    substs = obj.config.substs
+    if substs.get("MOZ_COPY_PDBS"):
+        return "copy"
+    if substs.get("MOZ_CRASHREPORTER"):
+        return "dump"
+    return None
+
+
 def linkable_install_target(obj):
     """Where the build installs a copy of what a linkable produces, relative to
     the object directory, or None when it installs none.
