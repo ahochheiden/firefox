@@ -9,6 +9,7 @@ import os
 import pathlib
 from collections import defaultdict
 from operator import itemgetter
+from typing import NamedTuple, Optional
 
 import mozpack.path as mozpath
 
@@ -55,6 +56,7 @@ from mozbuild.frontend.l10n_manifest import (
 )
 from mozbuild.frontend.reader import SandboxValidationError
 from mozbuild.licenses import LicenseCollection, LicenseError
+from mozbuild.packaging import CHROME_STAGE_DIR
 from mozbuild.rust_commands import (
     CARGO_CONFIG,
     CARGO_SPEC_FILES,
@@ -171,6 +173,76 @@ def objdir_preprocess_entries(obj, depdir, configured):
 
 
 CPP_UNIT_TESTS_INSTALL_TARGET = "dist/cppunittests"
+
+
+class LocaleRepackDescription(NamedTuple):
+    """Where the repack of one locale reads and writes, and how the build
+    packages it.
+
+    ``config`` is relative to the top source directory and every other path to
+    the object directory. ``listing`` and the stamps mark the three steps that
+    scan, merge and stage the locale. ``merge_tree`` holds the merged sources,
+    ``xpi_stage`` the staged locale, ``l10n_stage`` the repackaged application
+    and ``chrome_stage`` the chrome of the locale alone, under
+    ``chrome_prefix``, for a multi locale build. ``packaging`` names the
+    packaging steps of this build, in order. ``nsis_stamp`` is the staged
+    installer the repackaged archive also needs, or None.
+    """
+
+    locale: str
+    config: str
+    listing: str
+    merge_stamp: str
+    stage_stamp: str
+    merge_tree: str
+    xpi_stage: str
+    l10n_stage: str
+    chrome_stage: str
+    chrome_prefix: str
+    langpack_metadata: str
+    langpack_includes: tuple
+    packaging: tuple
+    nsis_stamp: Optional[str]
+
+
+def locale_repack_description(obj):
+    """The ``LocaleRepackDescription`` of the ``LocaleRepack`` ``obj``."""
+    substs = obj.config.substs
+    locale = obj.locale
+    merge_tree = mozpath.join(obj.relobjdir, "merge-dir", locale)
+    packaging = ()
+    if substs.get("MOZ_WIDGET_TOOLKIT") != "android":
+        packaging = ("langpack", "repackage-zip")
+        if substs.get("OS_ARCH") == "WINNT":
+            packaging += ("package-win32-installer",)
+    return LocaleRepackDescription(
+        locale=locale,
+        config=mozpath.relpath(obj.l10n_toml.full_path, obj.topsrcdir),
+        listing=mozpath.join(obj.relobjdir, f"{locale}.l10n-listing"),
+        merge_stamp=mozpath.join(obj.relobjdir, f"{locale}.merge.stamp"),
+        stage_stamp=mozpath.join(obj.relobjdir, f"{locale}.stage.stamp"),
+        merge_tree=merge_tree,
+        xpi_stage=f"dist/xpi-stage/locale-{locale}",
+        l10n_stage=f"dist/l10n-stage/{locale}",
+        chrome_stage=f"dist/{CHROME_STAGE_DIR}/locale-{locale}",
+        chrome_prefix=substs["MOZ_PKG_RESPATH"]
+        if substs.get("MOZ_PKG_MANIFEST")
+        else "bin",
+        langpack_metadata=mozpath.join(
+            merge_tree, obj.relsrcdir.replace("/locales", ""), "langpack-metadata.ftl"
+        ),
+        langpack_includes=(
+            "chrome",
+            "localization",
+            *substs.get("MOZ_PKG_LANGPACK_SUBDIRS", []),
+        ),
+        packaging=packaging,
+        nsis_stamp=mozpath.join(
+            substs["MOZ_BUILD_APP"], "installer", "windows", "nsis-stage.stamp"
+        )
+        if substs.get("MAKENSISU")
+        else None,
+    )
 
 
 def linkable_install_target(obj):

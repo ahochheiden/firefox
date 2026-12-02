@@ -28,6 +28,7 @@ from mozbuild.backend.common import (
     configured_defines,
     install_manifest_base,
     linkable_install_target,
+    locale_repack_description,
     objdir_preprocess_entries,
     record_chrome_manifest_entry,
 )
@@ -38,7 +39,6 @@ from mozbuild.frontend.context import (
     SourcePath,
     WasmFlags,
 )
-from mozbuild.packaging import CHROME_STAGE_DIR
 
 from ..frontend.data import (
     BaseRustLibrary,
@@ -1721,21 +1721,18 @@ class RecursiveMakeBackend(MakeBackend):
                 )
             )
         )
-        locale = obj.locale
-        config = mozpath.join(
-            "$(topsrcdir)", mozpath.relpath(obj.l10n_toml.full_path, obj.topsrcdir)
-        )
-        scan = mozpath.join(obj.relobjdir, f"{locale}.l10n-listing")
+        repack = locale_repack_description(obj)
+        locale = repack.locale
+        config = mozpath.join("$(topsrcdir)", repack.config)
+        scan = repack.listing
         listing = f"{scan}.txt"
-        merge = mozpath.join(obj.relobjdir, f"{locale}.merge.stamp")
-        stage = mozpath.join(obj.relobjdir, f"{locale}.stage.stamp")
+        merge = repack.merge_stamp
+        stage = repack.stage_stamp
         deps = mozpath.join(obj.relobjdir, "$(MDDEPDIR)")
-        base_merge = mozpath.join("$(topobjdir)", obj.relobjdir, "merge-dir")
-        installers = []
-        if obj.config.substs.get("MOZ_WIDGET_TOOLKIT") != "android":
-            installers = [f"langpack-{locale}", f"repackage-zip-{locale}"]
-            if obj.config.substs.get("OS_ARCH") == "WINNT":
-                installers.append(f"package-win32-installer-{locale}")
+        locale_merge = mozpath.join("$(topobjdir)", repack.merge_tree)
+        base_merge = mozpath.dirname(locale_merge)
+        installers = [f"{step}-{locale}" for step in repack.packaging]
+        if installers:
             installers.append(f"installers-{locale}")
         mk = Makefile()
         mk.create_rule([scan]).add_commands([
@@ -1755,21 +1752,17 @@ class RecursiveMakeBackend(MakeBackend):
         ]).add_commands([
             f"$(call py_action,l10n_stage {locale},--locale={locale} "
             "--manifest=$(DEPTH)/l10n-manifest.json "
-            f"--merge-tree={base_merge}/{locale} "
-            f"--dest=$(DIST)/xpi-stage/locale-{locale} "
+            f"--merge-tree={locale_merge} "
+            f"--dest={self._dist_path(repack.xpi_stage)} "
             "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) "
             f"--dep-file={deps}/{locale}.stage.stamp.pp --dep-target={stage})",
             "@$(TOUCH) $@",
         ])
         mk.create_rule([f"merge-{locale}"]).add_dependencies([merge])
         mk.create_rule([f"l10n-{locale}"]).add_dependencies([stage])
-        chrome_stage = f"$(DIST)/{CHROME_STAGE_DIR}/locale-{locale}"
+        chrome_stage = self._dist_path(repack.chrome_stage)
         chrome_stamp = f"{chrome_stage}.stamp"
-        chrome_prefix = (
-            obj.config.substs["MOZ_PKG_RESPATH"]
-            if obj.config.substs.get("MOZ_PKG_MANIFEST")
-            else "bin"
-        )
+        chrome_prefix = repack.chrome_prefix
         # Tailored target to just add the chrome processing for multi-locale builds
         mk.create_rule([chrome_stamp]).add_dependencies([
             merge,
@@ -1777,7 +1770,7 @@ class RecursiveMakeBackend(MakeBackend):
         ]).add_commands([
             f"$(call py_action,l10n_stage {locale},--locale={locale} "
             "--manifest=$(DEPTH)/l10n-manifest.json "
-            f"--merge-tree={base_merge}/{locale} "
+            f"--merge-tree={locale_merge} "
             f"--dest='{chrome_stage}/{chrome_prefix}' "
             "--topsrcdir=$(topsrcdir) --topobjdir=$(DEPTH) --mode=chrome "
             f"--dep-file={deps}/{locale}.chrome.stamp.pp "
@@ -1786,9 +1779,7 @@ class RecursiveMakeBackend(MakeBackend):
         ])
         mk.create_rule([f"chrome-{locale}"]).add_dependencies([chrome_stamp])
         if installers:
-            self._add_locale_installer_rules(
-                obj, mk, locale, stage, installers, f"{base_merge}/{locale}"
-            )
+            self._add_locale_installer_rules(mk, repack, installers)
         mk.create_rule([".PHONY"]).add_dependencies([
             scan,
             f"merge-{locale}",
@@ -1802,46 +1793,33 @@ class RecursiveMakeBackend(MakeBackend):
         )
         mk.dump(backend_file, removal_guard=False)
 
-    def _add_locale_installer_rules(
-        self, obj, mk, locale, stage, installers, locale_merge
-    ):
-        metadata = mozpath.join(
-            locale_merge,
-            obj.relsrcdir.replace("/locales", ""),
-            "langpack-metadata.ftl",
-        )
-        includes = " ".join(
-            f"--include={d}"
-            for d in (
-                "chrome",
-                "localization",
-                *obj.config.substs.get("MOZ_PKG_LANGPACK_SUBDIRS", []),
-            )
-        )
+    def _dist_path(self, path, dist="$(DIST)"):
+        return mozpath.join(dist, mozpath.relpath(path, "dist"))
+
+    def _add_locale_installer_rules(self, mk, repack, installers):
+        locale = repack.locale
+        stage = repack.stage_stamp
+        locale_merge = mozpath.join("$(topobjdir)", repack.merge_tree)
+        metadata = mozpath.join("$(topobjdir)", repack.langpack_metadata)
+        includes = " ".join(f"--include={d}" for d in repack.langpack_includes)
         mk.create_rule([f"langpack-{locale}"]).add_dependencies([stage]).add_commands([
             f"$(call py_action,package_langpack {locale},--locale={locale} "
-            f"--xpi-stage=$(DIST)/xpi-stage/locale-{locale} "
+            f"--xpi-stage={self._dist_path(repack.xpi_stage)} "
             f"--metadata={metadata} "
             "--app-version=$(MOZ_APP_VERSION) "
             "--max-app-ver=$(MOZ_APP_MAXVERSION) --app-name='$(MOZ_APP_DISPLAYNAME)' "
             f"--l10n-basedir='$(L10NBASEDIR)' {includes})",
         ])
         repackage_deps = [stage]
-        if obj.config.substs.get("MAKENSISU"):
-            repackage_deps.append(
-                mozpath.join(
-                    obj.config.substs["MOZ_BUILD_APP"],
-                    "installer",
-                    "windows",
-                    "nsis-stage.stamp",
-                )
-            )
+        if repack.nsis_stamp:
+            repackage_deps.append(repack.nsis_stamp)
         mk.create_rule([f"repackage-zip-{locale}"]).add_dependencies(
             repackage_deps
         ).add_commands([
             f"$(call py_action,l10n_repackage {locale},--locale={locale} "
-            f"--mach=$(topsrcdir)/mach --l10n-stage='$(ABS_DIST)/l10n-stage/{locale}' "
-            f"--xpi-stage='$(ABS_DIST)/xpi-stage/locale-{locale}' "
+            "--mach=$(topsrcdir)/mach "
+            f"--l10n-stage='{self._dist_path(repack.l10n_stage, '$(ABS_DIST)')}' "
+            f"--xpi-stage='{self._dist_path(repack.xpi_stage, '$(ABS_DIST)')}' "
             "--pkg-format=$(MOZ_PKG_FORMAT) --tar=$(TAR) "
             "--moz-widget-toolkit=$(MOZ_WIDGET_TOOLKIT) --os-arch=$(OS_ARCH) "
             "--installer-dir='$(DEPTH)/$(MOZ_BUILD_APP)/installer/windows' "
