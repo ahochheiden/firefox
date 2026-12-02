@@ -17,6 +17,7 @@ from mozshellutil import quote as shell_quote
 
 from mozbuild import frontend
 from mozbuild.backend.common import (
+    COMPILE_DESCRIPTIONS,
     CPP_UNIT_TESTS_INSTALL_TARGET,
     INSTALL_MANIFEST_BASES,
     PREBUILT_LIBRARY_SUFFIXES,
@@ -139,8 +140,36 @@ COMPILE_TARGETS_PER_FLAGS = {
 }
 
 
+COMPILE_FLAGS_VARIABLES = {
+    ("host", ".c"): "HOST_CFLAGS",
+    ("host", ".cpp"): "HOST_CXXFLAGS",
+    ("target", ".S"): "SFLAGS",
+    ("target", ".c"): "COMPILE_CFLAGS",
+    ("target", ".cpp"): "COMPILE_CXXFLAGS",
+    ("target", ".m"): "COMPILE_CMFLAGS",
+    ("target", ".mm"): "COMPILE_CMMFLAGS",
+    ("target", ".s"): "ASFLAGS",
+    ("wasm", ".c"): "WASM_CFLAGS",
+    ("wasm", ".cpp"): "WASM_CXXFLAGS",
+}
+
+
 def make_quote(s):
     return s.replace("#", r"\#").replace("$", "$$")
+
+
+def compile_flags_mk():
+    lines = []
+    for key, description in COMPILE_DESCRIPTIONS.items():
+        flags = [f"$(COMPUTED_{flag_set})" for flag_set in description.flag_sets]
+        if description.pgo:
+            flags.append("$(COMPUTED_PGO_CFLAGS)")
+        if description.depend_flags:
+            flags.append(f"$(_{description.depend_flags})")
+        if description.color:
+            flags.append("$(MOZ_COLOR_CFLAGS)")
+        lines.append(f"{COMPILE_FLAGS_VARIABLES[key]} = {' '.join(flags)}\n")
+    return "".join(lines)
 
 
 class BackendMakeFile:
@@ -1320,6 +1349,10 @@ class RecursiveMakeBackend(MakeBackend):
                     self._check_blacklisted_variables(makefile_in, content)
 
         self._fill_root_mk()
+        with self._write_file(
+            mozpath.join(self.environment.topobjdir, "config", "compile-flags.mk")
+        ) as fh:
+            fh.write(compile_flags_mk())
 
         self._write_master_test_manifests(self._install_manifests, self._test_manifests)
 
