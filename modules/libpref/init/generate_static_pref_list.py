@@ -446,12 +446,7 @@ def emit_code(fd, *pref_list_filenames):
             this_pref_list = yaml.safe_load(pp.out.getvalue())
             check_pref_list(this_pref_list)
             pref_list.extend(this_pref_list)
-            input_files.append(
-                os.path.relpath(
-                    this_filename,
-                    os.environ.get("GECKO_PATH", os.environ.get("TOPSRCDIR")),
-                )
-            )
+            input_files.append(os.path.relpath(this_filename, buildconfig.topsrcdir))
         except (OSError, ValueError) as e:
             print(f"{this_filename}: error:\n  {e}\n")
             sys.exit(1)
