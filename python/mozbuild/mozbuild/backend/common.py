@@ -410,6 +410,18 @@ class CommonBackend(BuildBackend):
             "link_flags": flags("LDFLAGS"),
         }
 
+    def _rust_linked_inputs(self, obj):
+        """The libraries and extra link dependencies that the Cargo edge of
+        `obj` links, relative to the object directory."""
+        _, shared_libs, _, static_libs = self._expand_libs(obj)
+        paths = [
+            lib.import_path.full_path
+            for lib in static_libs + shared_libs
+            if not isinstance(lib, str)
+        ]
+        paths += [dep.full_path for dep in getattr(obj, "extra_link_deps", ())]
+        return tuple(mozpath.relpath(p, self.environment.topobjdir) for p in paths)
+
     def _rust_library_command(self, lib, profile_suffix):
         is_host = isinstance(lib, HostRustLibrary)
         return CargoCommand(
@@ -419,7 +431,7 @@ class CommonBackend(BuildBackend):
             outputs=(
                 mozpath.relpath(lib.import_path.full_path, self.environment.topobjdir),
             ),
-            inputs=(CARGO_CONFIG,),
+            inputs=(CARGO_CONFIG, *self._rust_linked_inputs(lib)),
             features=lib.features or (),
             cargo_profile_suffix=profile_suffix,
             cargo_crate_type=lib.cargo_crate_type,
@@ -444,7 +456,14 @@ class CommonBackend(BuildBackend):
             manifest_path=mozpath.normsep(first.cargo_file),
             names=tuple(program.name for program in programs),
             outputs=tuple(mozpath.normsep(program.location) for program in programs),
-            inputs=inputs,
+            inputs=tuple(
+                dict.fromkeys(
+                    itertools.chain(
+                        inputs,
+                        *(self._rust_linked_inputs(program) for program in programs),
+                    )
+                )
+            ),
             features=first.features or (),
             cargo_profile_suffix=profile_suffix,
             working_directory=objdir,
@@ -473,6 +492,7 @@ class CommonBackend(BuildBackend):
             kind="test",
             manifest_path=mozpath.normsep(mozpath.join(tests.srcdir, "Cargo.toml")),
             names=tests.names,
+            inputs=self._rust_linked_inputs(tests),
             features=tests.features or (),
             cargo_profile_suffix=profile_suffix,
             working_directory=mozpath.normsep(tests.objdir),

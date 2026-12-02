@@ -1690,6 +1690,7 @@ class TestRecursiveMakeBackend(BackendTester):
             f"{var} := {spec}",
             "$(topsrcdir)/python/mozbuild/mozbuild/rust_commands.py",
             "$(topsrcdir)/python/mozbuild/mozbuild/action/run_cargo.py",
+            "$(topsrcdir)/Cargo.lock",
             config,
             *inputs,
         ))
@@ -2075,6 +2076,40 @@ class TestRecursiveMakeBackend(BackendTester):
         ]
 
         self.assertEqual(lines, expected)
+
+    def test_rust_program_use_libs(self):
+        env = self._consume("rust-program-use-libs", RecursiveMakeBackend)
+
+        with open(mozpath.join(env.topobjdir, "code", "backend.mk")) as fh:
+            lines = [l.strip() for l in fh if l.startswith("CARGO_PROGRAM_DEPS")]
+        self.assertEqual(
+            lines,
+            [
+                self._cargo_deps(
+                    "CARGO_PROGRAM_DEPS",
+                    ".cargo-program-spec.json",
+                    "../lib/foo.lib",
+                    config="../.cargo/config.toml",
+                )
+            ],
+        )
+
+    def test_rust_library_use_libs(self):
+        env = self._consume("rust-program-use-libs", RecursiveMakeBackend)
+
+        with open(mozpath.join(env.topobjdir, "rustlib", "backend.mk")) as fh:
+            lines = [l.strip() for l in fh if l.startswith("CARGO_LIBRARY_DEPS")]
+        self.assertEqual(
+            lines,
+            [
+                self._cargo_deps(
+                    "CARGO_LIBRARY_DEPS",
+                    ".cargo-library-spec.json",
+                    "../lib/foo.lib",
+                    config="../.cargo/config.toml",
+                )
+            ],
+        )
 
     def test_host_rust_program_with_features(self):
         """Test that a host Rust program with features is written to backend.mk correctly."""

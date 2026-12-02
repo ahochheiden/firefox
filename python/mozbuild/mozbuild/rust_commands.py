@@ -142,6 +142,8 @@ CARGO_CONFIG_KEYS = {
 
 CARGO_CONFIG = ".cargo/config.toml"
 
+CARGO_LOCK = "Cargo.lock"
+
 # Serialized command filename for each Rust edge kind.
 CARGO_SPEC_FILES = {
     "library": ".cargo-library-spec.json",
