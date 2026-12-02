@@ -3552,21 +3552,28 @@ class TestRecursiveMakeBackend(BackendTester):
                 ("dist-bin", "dist-bin-simple", "dist-subdir"),
                 MOZ_CRASHREPORTER="1",
                 MOZ_COPY_PDBS="1",
+                OS_ARCH="WINNT",
+                CC_TYPE="clang-cl",
             ),
             {
                 "dist-bin": [
+                    "$(DEPTH)/dist/bin/dist-bin.prog: LDFLAGS +="
+                    " -PDB:../dist/bin/dist-bin.pdb",
                     "MAIN_PDB_FILES += $(DEPTH)/dist/bin/dist-bin.pdb",
                     "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
                     "MAIN_PDB_TARGET = syms",
                     "INSTALL_TARGETS += MAIN_PDB",
                 ],
                 "dist-bin-simple": [
+                    "simple.prog: LDFLAGS += -PDB:simple.pdb",
                     "MAIN_PDB_FILES += simple.pdb",
                     "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
                     "MAIN_PDB_TARGET = syms",
                     "INSTALL_TARGETS += MAIN_PDB",
                 ],
                 "dist-subdir": [
+                    "$(DEPTH)/dist/bin/foo/dist-subdir.prog: LDFLAGS +="
+                    " -PDB:../dist/bin/foo/dist-subdir.pdb",
                     "MAIN_PDB_FILES += $(DEPTH)/dist/bin/foo/dist-subdir.pdb",
                     "MAIN_PDB_DEST := $(DEPTH)/dist/bin/foo",
                     "MAIN_PDB_TARGET = syms",
@@ -3575,20 +3582,80 @@ class TestRecursiveMakeBackend(BackendTester):
             },
         )
 
+    def test_dump_syms_copy_pdbs_not_windows(self):
+        self.assertEqual(
+            self._syms_lines(
+                "program-paths",
+                ("dist-bin", "dist-bin-simple"),
+                MOZ_CRASHREPORTER="1",
+                MOZ_COPY_PDBS="1",
+            ),
+            {"dist-bin": [], "dist-bin-simple": []},
+        )
+
+    def test_dump_syms_copy_pdbs_shared_library(self):
+        def pdb_files(cc_type):
+            lines = self._syms_lines(
+                "shared-lib-paths",
+                ("dist-bin",),
+                MOZ_COPY_PDBS="1",
+                OS_ARCH="WINNT",
+                CC_TYPE=cc_type,
+                DLL_PREFIX="",
+                DLL_SUFFIX=".dll",
+                LIB_PREFIX="",
+                IMPORT_LIB_SUFFIX="lib",
+            )
+            return [l for l in lines["dist-bin"] if l.startswith("MAIN_PDB_FILES")]
+
+        self.assertEqual(pdb_files("clang"), ["MAIN_PDB_FILES += dist-bin.pdb"])
+        self.assertEqual(
+            pdb_files("clang-cl"),
+            ["MAIN_PDB_FILES += $(DEPTH)/dist/bin/dist-bin.pdb"],
+        )
+
+    def test_dump_syms_copy_pdbs_rust_program(self):
+        self.assertEqual(
+            self._syms_lines(
+                "rust-programs",
+                ("code",),
+                MOZ_COPY_PDBS="1",
+                OS_ARCH="WINNT",
+                HOST_OS_ARCH="WINNT",
+            ),
+            {
+                "code": [
+                    "MAIN_PDB_FILES += "
+                    "$(DEPTH)/i686-pc-windows-msvc/release/target.pdb",
+                    "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
+                    "MAIN_PDB_TARGET = syms",
+                    "INSTALL_TARGETS += MAIN_PDB",
+                ]
+            },
+        )
+
     def test_dump_syms_copy_pdbs_cpp_unit_tests(self):
         self.assertEqual(
-            self._syms_lines("cpp-unit-tests", ("",), MOZ_COPY_PDBS="1"),
+            self._syms_lines(
+                "cpp-unit-tests",
+                ("",),
+                MOZ_COPY_PDBS="1",
+                OS_ARCH="WINNT",
+                CC_TYPE="clang-cl",
+            ),
             {
                 "": [
                     "CPP_UNIT_TESTS_PDB_FILES += TestOne.pdb",
                     "CPP_UNIT_TESTS_PDB_DEST = $(DEPTH)/dist/cppunittests",
                     "CPP_UNIT_TESTS_PDB_TARGET = syms",
                     "INSTALL_TARGETS += CPP_UNIT_TESTS_PDB",
+                    "TestOne: LDFLAGS += -PDB:TestOne.pdb",
                     "MAIN_PDB_FILES += TestOne.pdb",
                     "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
                     "MAIN_PDB_TARGET = syms",
                     "INSTALL_TARGETS += MAIN_PDB",
                     "CPP_UNIT_TESTS_PDB_FILES += TestTwo.pdb",
+                    "TestTwo: LDFLAGS += -PDB:TestTwo.pdb",
                     "MAIN_PDB_FILES += TestTwo.pdb",
                 ]
             },
