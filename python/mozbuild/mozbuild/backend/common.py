@@ -17,6 +17,7 @@ from mozbuild.backend.base import BuildBackend
 from mozbuild.dirutils import mkdir
 from mozbuild.frontend.context import AbsolutePath, ObjDirPath, Path
 from mozbuild.frontend.data import (
+    BaseLibrary,
     BaseProgram,
     BaseRustLibrary,
     BaseRustProgram,
@@ -542,6 +543,41 @@ def chrome_manifest_contents(entries):
     """Each chrome manifest with the content its registrations make."""
     for target, lines in sorted(entries.items()):
         yield target, "".join(f"{line}\n" for line in sorted(lines))
+
+
+def add_chrome_manifests(manifests, entries):
+    """Install every chrome manifest from the registrations it holds."""
+    for target, content in chrome_manifest_contents(entries):
+        base = install_manifest_base(target)
+        manifests[base.replace("/", "_")].add_content(
+            content, mozpath.relpath(target, base)
+        )
+
+
+def add_generated_headers(manifests, headers):
+    """Tell the install manifest of ``dist/include`` which headers a code
+    generator writes there. ``headers`` are relative to ``dist/include``."""
+    for header in headers:
+        manifests["dist_include"].add_optional_exists(header)
+
+
+def add_test_support_file(manifests, obj):
+    # Ensure test support programs and libraries are tracked by an
+    # install manifest for the benefit of the test packager.
+    if not obj.install_target.startswith("_tests"):
+        return
+
+    dest_basename = None
+    if isinstance(obj, BaseLibrary):
+        dest_basename = obj.lib_name
+    elif isinstance(obj, BaseProgram):
+        dest_basename = obj.program
+    if dest_basename is None:
+        return
+
+    manifests["_tests"].add_optional_exists(
+        mozpath.join(obj.install_target[len("_tests") + 1 :], dest_basename)
+    )
 
 
 def macos_bundle_spec(obj, topobjdir):
