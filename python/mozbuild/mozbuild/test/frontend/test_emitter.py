@@ -1082,6 +1082,37 @@ class TestEmitterBasic(unittest.TestCase):
             ],
         )
 
+    def test_program_pdb_paths(self):
+        def pdb_paths(**substs):
+            reader = self.reader("program-paths", extra_substs=substs)
+            return [
+                o.pdb_path
+                for o in self.read_topsrcdir(reader)
+                if isinstance(o, Program)
+            ]
+
+        self.assertEqual(pdb_paths(), [None, None, None, None])
+        beside_program = [
+            "!/dist/bin/dist-bin.pdb",
+            "!/dist/bin/foo/dist-subdir.pdb",
+            "!/final/target/final-target.pdb",
+            "!/not-installed/not-installed.pdb",
+        ]
+        self.assertEqual(
+            pdb_paths(OS_ARCH="WINNT", CC_TYPE="clang-cl"),
+            [
+                "!/dist-bin/dist-bin.pdb",
+                "!/dist-subdir/dist-subdir.pdb",
+                "!/final-target/final-target.pdb",
+                "!/not-installed/not-installed.pdb",
+            ],
+        )
+        self.assertEqual(
+            pdb_paths(OS_ARCH="WINNT", CC_TYPE="clang-cl", MOZ_COPY_PDBS="1"),
+            beside_program,
+        )
+        self.assertEqual(pdb_paths(OS_ARCH="WINNT", CC_TYPE="clang"), beside_program)
+
     def test_shared_lib_paths(self):
         """Various moz.build settings that change the destination of SHARED_LIBRARY
         should be accurately reflected in Program.output_path."""

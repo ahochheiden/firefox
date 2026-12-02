@@ -3415,15 +3415,20 @@ class TestRecursiveMakeBackend(BackendTester):
                 ("dist-bin", "dist-bin-simple"),
                 MOZ_CRASHREPORTER="1",
                 MOZ_COPY_PDBS="1",
+                OS_ARCH="WINNT",
+                CC_TYPE="clang-cl",
             ),
             {
                 "dist-bin": [
+                    "$(DEPTH)/dist/bin/dist-bin.prog: LDFLAGS +="
+                    " -PDB:../dist/bin/dist-bin.pdb",
                     "MAIN_PDB_FILES += $(DEPTH)/dist/bin/dist-bin.pdb",
                     "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
                     "MAIN_PDB_TARGET = syms",
                     "INSTALL_TARGETS += MAIN_PDB",
                 ],
                 "dist-bin-simple": [
+                    "simple.prog: LDFLAGS += -PDB:simple.pdb",
                     "MAIN_PDB_FILES += simple.pdb",
                     "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
                     "MAIN_PDB_TARGET = syms",
@@ -3434,18 +3439,26 @@ class TestRecursiveMakeBackend(BackendTester):
 
     def test_dump_syms_copy_pdbs_cpp_unit_tests(self):
         self.assertEqual(
-            self._syms_lines("cpp-unit-tests", ("",), MOZ_COPY_PDBS="1"),
+            self._syms_lines(
+                "cpp-unit-tests",
+                ("",),
+                MOZ_COPY_PDBS="1",
+                OS_ARCH="WINNT",
+                CC_TYPE="clang-cl",
+            ),
             {
                 "": [
                     "CPP_UNIT_TESTS_PDB_FILES += TestOne.pdb",
                     "CPP_UNIT_TESTS_PDB_DEST = $(DEPTH)/dist/cppunittests",
                     "CPP_UNIT_TESTS_PDB_TARGET = syms",
                     "INSTALL_TARGETS += CPP_UNIT_TESTS_PDB",
+                    "TestOne: LDFLAGS += -PDB:TestOne.pdb",
                     "MAIN_PDB_FILES += TestOne.pdb",
                     "MAIN_PDB_DEST := $(DEPTH)/dist/bin",
                     "MAIN_PDB_TARGET = syms",
                     "INSTALL_TARGETS += MAIN_PDB",
                     "CPP_UNIT_TESTS_PDB_FILES += TestTwo.pdb",
+                    "TestTwo: LDFLAGS += -PDB:TestTwo.pdb",
                     "MAIN_PDB_FILES += TestTwo.pdb",
                 ]
             },
