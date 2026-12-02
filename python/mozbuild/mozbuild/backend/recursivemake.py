@@ -2681,27 +2681,9 @@ class RecursiveMakeBackend(MakeBackend):
             ]
 
     def _format_generated_file_input_name(self, path, obj):
-        if obj.localized:
-            # Localized generated files can have locale-specific inputs, which
-            # are indicated by paths starting with `en-US/` or containing
-            # `locales/en-US/`.
-            if "locales/en-US" in path:
-                # We need an "absolute source path" relative to
-                # topsrcdir, like "/source/path".
-                if not path.startswith("/"):
-                    path = "/" + mozpath.relpath(path.full_path, obj.topsrcdir)
-                e, f = path.split("locales/en-US/", 1)
-                assert f
-                return "$(call MERGE_RELATIVE_FILE,{},{}locales)".format(
-                    f, e if not e.startswith("/") else e[len("/") :]
-                )
-            elif path.startswith("en-US/"):
-                e, f = path.split("en-US/", 1)
-                assert not e
-                return f"$(call MERGE_RELATIVE_FILE,{f},{obj.relsrcdir})"
-            return self._pretty_path(path, self._get_backend_file_for(obj))
-        else:
-            return self._pretty_path(path, self._get_backend_file_for(obj))
+        if localized := self.localized_input_path(obj, path):
+            return localized
+        return self._pretty_path(path, self._get_backend_file_for(obj))
 
     def _format_generated_file_output_name(self, path, obj):
         if not isinstance(path, Path):

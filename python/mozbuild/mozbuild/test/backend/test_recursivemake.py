@@ -914,9 +914,9 @@ class TestRecursiveMakeBackend(BackendTester):
             "MISC_TARGETS += $(MDDEPDIR)/foo.xyz.stub",
             "foo.xyz: $(MDDEPDIR)/foo.xyz.stub ;",
             "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/foo.xyz.pp",
-            f"$(MDDEPDIR)/foo.xyz.stub: {env.topsrcdir}/generate-foo.py $(call MERGE_RELATIVE_FILE,localized-input,) $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)",  # noqa
+            f"$(MDDEPDIR)/foo.xyz.stub: {env.topsrcdir}/generate-foo.py {env.topsrcdir}/en-US/localized-input $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)",  # noqa
             "$(REPORT_BUILD)",
-            f"$(call py_action,file_generate foo.xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main foo.xyz $(MDDEPDIR)/foo.xyz.pp $(MDDEPDIR)/foo.xyz.stub $(call MERGE_RELATIVE_FILE,localized-input,) $(srcdir)/non-localized-input)",  # noqa
+            f"$(call py_action,file_generate foo.xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main foo.xyz $(MDDEPDIR)/foo.xyz.pp $(MDDEPDIR)/foo.xyz.stub {env.topsrcdir}/en-US/localized-input $(srcdir)/non-localized-input)",  # noqa
             "@$(TOUCH) $@",
             "",
         ]
@@ -961,7 +961,47 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(len(rule), 1)
         self.assertIn("$(DEPTH)/sub/made.txt", rule[0])
 
-        self.assertIn("$(call MERGE_RELATIVE_FILE,input.txt,sub)", root)
+        self.assertIn(f" {env.topsrcdir}/sub/en-US/input.txt ", root)
+
+    def test_localized_generated_files_locale(self):
+        env = self._get_environment(
+            "localized-generated-files",
+            substs={"MOZ_UI_LOCALE": "fr", "L10NBASEDIR": "/l10n"},
+        )
+        env = self._consume("localized-generated-files", RecursiveMakeBackend, env=env)
+
+        with open(mozpath.join(env.topobjdir, "backend.mk")) as fh:
+            rule = [l.strip() for l in fh if l.startswith("$(MDDEPDIR)/foo.xyz.stub:")]
+        self.assertEqual(
+            rule,
+            [
+                f"$(MDDEPDIR)/foo.xyz.stub: {env.topsrcdir}/generate-foo.py"
+                " /l10n/fr/localized-input $(srcdir)/non-localized-input"
+                " $(if $(IS_LANGUAGE_REPACK),FORCE)"
+            ],
+        )
+
+    def test_localized_generated_files_locale_locales_dir(self):
+        env = self._get_environment(
+            "localized-generated-files-AB_CD",
+            substs={"MOZ_UI_LOCALE": "fr", "L10NBASEDIR": "/l10n"},
+        )
+        env = self._consume(
+            "localized-generated-files-AB_CD", RecursiveMakeBackend, env=env
+        )
+
+        with open(mozpath.join(env.topobjdir, "backend.mk")) as fh:
+            inputs = [
+                l.split()[2] for l in fh if l.startswith("$(MDDEPDIR)/") and ": " in l
+            ]
+        self.assertEqual(
+            inputs,
+            [
+                "/l10n/fr/localized-input",
+                "/l10n/fr/inner/localized-input",
+                "/l10n/fr/localized-input",
+            ],
+        )
 
     def test_localized_generated_files_force(self):
         """Ensure LOCALIZED_GENERATED_FILES with .force is handled properly."""
@@ -975,17 +1015,17 @@ class TestRecursiveMakeBackend(BackendTester):
             "MISC_TARGETS += $(MDDEPDIR)/foo.xyz.stub",
             "foo.xyz: $(MDDEPDIR)/foo.xyz.stub ;",
             "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/foo.xyz.pp",
-            f"$(MDDEPDIR)/foo.xyz.stub: {env.topsrcdir}/generate-foo.py $(call MERGE_RELATIVE_FILE,localized-input,) $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)",  # noqa
+            f"$(MDDEPDIR)/foo.xyz.stub: {env.topsrcdir}/generate-foo.py {env.topsrcdir}/en-US/localized-input $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)",  # noqa
             "$(REPORT_BUILD)",
-            f"$(call py_action,file_generate foo.xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main foo.xyz $(MDDEPDIR)/foo.xyz.pp $(MDDEPDIR)/foo.xyz.stub $(call MERGE_RELATIVE_FILE,localized-input,) $(srcdir)/non-localized-input)",  # noqa
+            f"$(call py_action,file_generate foo.xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main foo.xyz $(MDDEPDIR)/foo.xyz.pp $(MDDEPDIR)/foo.xyz.stub {env.topsrcdir}/en-US/localized-input $(srcdir)/non-localized-input)",  # noqa
             "@$(TOUCH) $@",
             "",
             "MISC_TARGETS += $(MDDEPDIR)/abc.xyz.stub",
             "abc.xyz: $(MDDEPDIR)/abc.xyz.stub ;",
             "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/abc.xyz.pp",
-            f"$(MDDEPDIR)/abc.xyz.stub: {env.topsrcdir}/generate-foo.py $(call MERGE_RELATIVE_FILE,localized-input,) $(srcdir)/non-localized-input FORCE",  # noqa
+            f"$(MDDEPDIR)/abc.xyz.stub: {env.topsrcdir}/generate-foo.py {env.topsrcdir}/en-US/localized-input $(srcdir)/non-localized-input FORCE",  # noqa
             "$(REPORT_BUILD)",
-            f"$(call py_action,file_generate abc.xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main abc.xyz $(MDDEPDIR)/abc.xyz.pp $(MDDEPDIR)/abc.xyz.stub $(call MERGE_RELATIVE_FILE,localized-input,) $(srcdir)/non-localized-input)",  # noqa
+            f"$(call py_action,file_generate abc.xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main abc.xyz $(MDDEPDIR)/abc.xyz.pp $(MDDEPDIR)/abc.xyz.stub {env.topsrcdir}/en-US/localized-input $(srcdir)/non-localized-input)",  # noqa
             "@$(TOUCH) $@",
             "",
         ]
@@ -1006,27 +1046,23 @@ class TestRecursiveMakeBackend(BackendTester):
             "MISC_TARGETS += $(MDDEPDIR)/foo$(AB_CD).xyz.stub",
             "foo$(AB_CD).xyz: $(MDDEPDIR)/foo$(AB_CD).xyz.stub ;",
             "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/foo$(AB_CD).xyz.pp",
-            f"$(MDDEPDIR)/foo$(AB_CD).xyz.stub: {env.topsrcdir}/generate-foo.py $(call MERGE_RELATIVE_FILE,localized-input,) $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)",  # noqa
+            f"$(MDDEPDIR)/foo$(AB_CD).xyz.stub: {env.topsrcdir}/generate-foo.py {env.topsrcdir}/en-US/localized-input $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)",  # noqa
             "$(REPORT_BUILD)",
-            f"$(call py_action,file_generate foo$(AB_CD).xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main foo$(AB_CD).xyz $(MDDEPDIR)/foo$(AB_CD).xyz.pp $(MDDEPDIR)/foo$(AB_CD).xyz.stub $(call MERGE_RELATIVE_FILE,localized-input,) $(srcdir)/non-localized-input)",  # noqa
+            f"$(call py_action,file_generate foo$(AB_CD).xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main foo$(AB_CD).xyz $(MDDEPDIR)/foo$(AB_CD).xyz.pp $(MDDEPDIR)/foo$(AB_CD).xyz.stub {env.topsrcdir}/en-US/localized-input $(srcdir)/non-localized-input)",  # noqa
             "@$(TOUCH) $@",
             "",
             "bar$(AB_rCD).xyz: $(MDDEPDIR)/bar$(AB_rCD).xyz.stub ;",
             "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/bar$(AB_rCD).xyz.pp",
-            "$(MDDEPDIR)/bar$(AB_rCD).xyz.stub: %s/generate-foo.py $(call MERGE_RELATIVE_FILE,localized-input,inner/locales) $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)"  # noqa
-            % env.topsrcdir,
+            f"$(MDDEPDIR)/bar$(AB_rCD).xyz.stub: {env.topsrcdir}/generate-foo.py {env.topsrcdir}/inner/locales/en-US/localized-input $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)",  # noqa
             "$(REPORT_BUILD)",
-            "$(call py_action,file_generate bar$(AB_rCD).xyz,--locale=$(AB_CD) %s/generate-foo.py main bar$(AB_rCD).xyz $(MDDEPDIR)/bar$(AB_rCD).xyz.pp $(MDDEPDIR)/bar$(AB_rCD).xyz.stub $(call MERGE_RELATIVE_FILE,localized-input,inner/locales) $(srcdir)/non-localized-input)"  # noqa
-            % env.topsrcdir,
+            f"$(call py_action,file_generate bar$(AB_rCD).xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main bar$(AB_rCD).xyz $(MDDEPDIR)/bar$(AB_rCD).xyz.pp $(MDDEPDIR)/bar$(AB_rCD).xyz.stub {env.topsrcdir}/inner/locales/en-US/localized-input $(srcdir)/non-localized-input)",  # noqa
             "@$(TOUCH) $@",
             "",
             "zot$(AB_rCD).xyz: $(MDDEPDIR)/zot$(AB_rCD).xyz.stub ;",
             "EXTRA_MDDEPEND_FILES += $(MDDEPDIR)/zot$(AB_rCD).xyz.pp",
-            "$(MDDEPDIR)/zot$(AB_rCD).xyz.stub: %s/generate-foo.py $(call MERGE_RELATIVE_FILE,localized-input,locales) $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)"  # noqa
-            % env.topsrcdir,
+            f"$(MDDEPDIR)/zot$(AB_rCD).xyz.stub: {env.topsrcdir}/generate-foo.py {env.topsrcdir}/locales/en-US/localized-input $(srcdir)/non-localized-input $(if $(IS_LANGUAGE_REPACK),FORCE)",  # noqa
             "$(REPORT_BUILD)",
-            "$(call py_action,file_generate zot$(AB_rCD).xyz,--locale=$(AB_CD) %s/generate-foo.py main zot$(AB_rCD).xyz $(MDDEPDIR)/zot$(AB_rCD).xyz.pp $(MDDEPDIR)/zot$(AB_rCD).xyz.stub $(call MERGE_RELATIVE_FILE,localized-input,locales) $(srcdir)/non-localized-input)"  # noqa
-            % env.topsrcdir,
+            f"$(call py_action,file_generate zot$(AB_rCD).xyz,--locale=$(AB_CD) {env.topsrcdir}/generate-foo.py main zot$(AB_rCD).xyz $(MDDEPDIR)/zot$(AB_rCD).xyz.pp $(MDDEPDIR)/zot$(AB_rCD).xyz.stub {env.topsrcdir}/locales/en-US/localized-input $(srcdir)/non-localized-input)",  # noqa
             "@$(TOUCH) $@",
             "",
         ]
