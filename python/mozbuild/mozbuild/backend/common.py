@@ -996,6 +996,54 @@ class CommonBackend(BuildBackend):
                 indent=2,
             )
 
+    def _add_test_manifest(self, manifests, master_manifests, obj):
+        for source in obj.source_relpaths:
+            self.backend_input_files.add(mozpath.join(obj.topsrcdir, source))
+
+        add_test_installs(manifests["_test_files"], obj)
+
+        m = master_manifests.setdefault(obj.flavor, (obj.install_prefix, set()))
+        m[1].add(obj.manifest_obj_relpath)
+
+        try:
+            from reftest import ReftestManifest
+
+            if isinstance(obj.manifest, ReftestManifest):
+                # Mark included files as part of the build backend so changes
+                # result in re-config.
+                self.backend_input_files |= obj.manifest.manifests.keys()
+        except ImportError:
+            # Ignore errors caused by the reftest module not being present.
+            # This can happen when building SpiderMonkey standalone, for example.
+            pass
+
+    def _write_master_test_manifests(self, manifests, master_manifests):
+        # Make the master test manifest files.
+        for flavor, (install_prefix, includes) in master_manifests.items():
+            manifest_stem = mozpath.join(install_prefix, f"{flavor}.toml")
+            with self._write_file(
+                mozpath.join(self.environment.topobjdir, "_tests", manifest_stem)
+            ) as master:
+                master.write(
+                    "# THIS FILE WAS AUTOMATICALLY GENERATED. DO NOT MODIFY BY HAND.\n\n"
+                )
+
+                for manifest in sorted(includes):
+                    master.write(f'["include:{manifest}"]\n')
+
+            # Catch duplicate inserts.
+            try:
+                manifests["_tests"].add_optional_exists(manifest_stem)
+            except ValueError:
+                pass
+
+    def _write_install_manifests(self, dest, manifests):
+        man_dir = mozpath.join(self.environment.topobjdir, "_build_manifests", dest)
+
+        for k, manifest in manifests.items():
+            with self._write_file(mozpath.join(man_dir, k)) as fh:
+                manifest.write(fileobj=fh)
+
     def _check_test(self, obj, test):
         def path(arg):
             return mozpath.normsep(Path(obj._context, arg).full_path)

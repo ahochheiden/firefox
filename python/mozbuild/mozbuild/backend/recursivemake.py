@@ -24,7 +24,6 @@ from mozbuild.backend.common import (
     add_file_installs,
     add_generated_headers,
     add_preprocessed_file_installs,
-    add_test_installs,
     add_test_support_file,
     configured_defines,
     install_manifest_base,
@@ -752,7 +751,7 @@ class RecursiveMakeBackend(MakeBackend):
             record_chrome_manifest_entry(self._manifest_entries, obj)
 
         elif isinstance(obj, TestManifest):
-            self._process_test_manifest(obj, backend_file)
+            self._add_test_manifest(self._install_manifests, self._test_manifests, obj)
 
         elif isinstance(obj, LocaleRepack):
             self._process_locale_repack(obj, backend_file)
@@ -1326,25 +1325,12 @@ class RecursiveMakeBackend(MakeBackend):
 
         self._fill_root_mk()
 
-        # Make the master test manifest files.
-        for flavor, t in self._test_manifests.items():
-            install_prefix, manifests = t
-            manifest_stem = mozpath.join(install_prefix, "%s.toml" % flavor)
-            self._write_master_test_manifest(
-                mozpath.join(self.environment.topobjdir, "_tests", manifest_stem),
-                manifests,
-            )
-
-            # Catch duplicate inserts.
-            try:
-                self._install_manifests["_tests"].add_optional_exists(manifest_stem)
-            except ValueError:
-                pass
+        self._write_master_test_manifests(self._install_manifests, self._test_manifests)
 
         add_chrome_manifests(self._install_manifests, self._manifest_entries)
 
-        self._write_manifests("install", self._install_manifests)
-        self._write_manifests("built", self._built_install_manifests)
+        self._write_install_manifests("install", self._install_manifests)
+        self._write_install_manifests("built", self._built_install_manifests)
 
         ensureParentDir(mozpath.join(self.environment.topobjdir, "dist", "foo"))
 
@@ -1876,28 +1862,6 @@ class RecursiveMakeBackend(MakeBackend):
             t for t in installers if t != aggregate
         )
 
-    def _process_test_manifest(self, obj, backend_file):
-        # Much of the logic in this function could be moved to CommonBackend.
-        for source in obj.source_relpaths:
-            self.backend_input_files.add(mozpath.join(obj.topsrcdir, source))
-
-        add_test_installs(self._install_manifests["_test_files"], obj)
-
-        m = self._test_manifests.setdefault(obj.flavor, (obj.install_prefix, set()))
-        m[1].add(obj.manifest_obj_relpath)
-
-        try:
-            from reftest import ReftestManifest
-
-            if isinstance(obj.manifest, ReftestManifest):
-                # Mark included files as part of the build backend so changes
-                # result in re-config.
-                self.backend_input_files |= obj.manifest.manifests.keys()
-        except ImportError:
-            # Ignore errors caused by the reftest module not being present.
-            # This can happen when building SpiderMonkey standalone, for example.
-            pass
-
     def _process_local_include(self, local_include, backend_file):
         d, path = self._pretty_path_parts(local_include, backend_file)
         if isinstance(local_include, ObjDirPath) and not d:
@@ -2380,22 +2344,6 @@ class RecursiveMakeBackend(MakeBackend):
             backend_file.write(".PHONY: repackage\n")
 
         self._no_skip[tier].add(backend_file.relobjdir)
-
-    def _write_manifests(self, dest, manifests):
-        man_dir = mozpath.join(self.environment.topobjdir, "_build_manifests", dest)
-
-        for k, manifest in manifests.items():
-            with self._write_file(mozpath.join(man_dir, k)) as fh:
-                manifest.write(fileobj=fh)
-
-    def _write_master_test_manifest(self, path, manifests):
-        with self._write_file(path) as master:
-            master.write(
-                "# THIS FILE WAS AUTOMATICALLY GENERATED. DO NOT MODIFY BY HAND.\n\n"
-            )
-
-            for manifest in sorted(manifests):
-                master.write('["include:%s"]\n' % manifest)
 
     class Substitution:
         """BaseConfigSubstitution-like class for use with _create_makefile."""
