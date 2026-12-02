@@ -1,0 +1,24 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+
+@template
+def XPIDLJavaConstants(output, idl, include_dirs=()):
+    # Resolve include_dirs like other moz.build paths, and pass them absolute
+    # so MSYS2 on Windows doesn't rewrite a leading "/".
+    flags = []
+    for d in include_dirs:
+        if d.startswith(TOPSRCDIR):
+            flags.append(d)
+        elif d.startswith("/"):
+            flags.append(TOPSRCDIR + d)
+        else:
+            flags.append(SRCDIR + "/" + d)
+    GeneratedFile(
+        output,
+        script="/xpcom/idl-parser/xpidl/java.py",
+        entry_point="generate",
+        inputs=[idl],
+        flags=flags,
+    )

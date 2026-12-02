@@ -5,9 +5,11 @@
 #
 # Unit tests for xpidl.py
 
+import io
 import json
 import os
 import sys
+import tempfile
 
 # Hack: the first entry in sys.path is the directory containing the script.
 # This messes things up because that directory is the xpidl module, and that
@@ -18,7 +20,7 @@ import unittest
 
 import mozunit
 
-from xpidl import header, typescript, xpidl
+from xpidl import header, java, typescript, xpidl
 
 
 class TestParser(unittest.TestCase):
@@ -293,6 +295,130 @@ class TestTypescript(unittest.TestCase):
         result = json.dumps(mods, indent=2, sort_keys=True) + "\n"
         expected = open(os.path.join(self.fixtures, "xpctest.d.json")).read()
         self.assertEqual(result, expected, "types data json does not match")
+
+
+class TestJava(unittest.TestCase):
+    def test_java_constants(self):
+        p = xpidl.IDLParser()
+        idl = p.parse(
+            """
+        [scriptable, uuid(aaa)] interface nsISupports {};
+        [scriptable, uuid(bbb)] interface nsIBase : nsISupports {
+          const long INHERITED = 7;
+          const long SHADOWED = 1;
+        };
+        [scriptable, uuid(abc)] interface nsIFoo : nsIBase {
+          const long NEGATIVE = -1;
+          const unsigned short SHIFTED = 1 << 3;
+          const unsigned long HIGH_BIT = 0x80000000;
+          const long SHADOWED = 2;
+          cenum Kind : 8 {
+            KIND_A,
+            KIND_B = 5,
+          };
+          void bar();
+        };
+        """,
+            filename="f",
+        )
+        idl.resolve([], p, {})
+
+        fd = io.StringIO()
+        java.print_java_constants(
+            idl.productions[2], "org.mozilla.gecko.xpidl", "foo/nsIFoo.idl", fd
+        )
+        self.assertEqual(
+            fd.getvalue(),
+            """\
+/*
+ * DO NOT EDIT.  THIS FILE IS GENERATED FROM $SRCDIR/foo/nsIFoo.idl
+ */
+
+package org.mozilla.gecko.xpidl;
+
+public final class nsIFoo {
+  private nsIFoo() {}
+
+  public static final int NEGATIVE = -1;
+  public static final int SHIFTED = 8;
+  public static final long HIGH_BIT = 2147483648L;
+  public static final int SHADOWED = 2;
+  public static final int KIND_A = 0;
+  public static final int KIND_B = 5;
+  public static final int INHERITED = 7;
+}
+""",
+        )
+
+    def test_java_write(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            srcdir = tmpdir.replace(os.sep, "/")
+            files = {
+                "xpcom/base/nsISupports.idl": (
+                    "[scriptable, uuid(aaa)] interface nsISupports {};"
+                ),
+                "b/nsIBar.idl": (
+                    '#include "nsISupports.idl"\n'
+                    "[scriptable, uuid(bbb)] interface nsIBar : nsISupports {\n"
+                    "  const long BAR = 1;\n"
+                    "};"
+                ),
+                "a/nsIFoo.idl": (
+                    '#include "nsIBar.idl"\n'
+                    "[scriptable, uuid(ccc)] interface nsIFoo : nsIBar {\n"
+                    "  const long FOO = 2;\n"
+                    "};"
+                ),
+            }
+            for name, content in files.items():
+                os.makedirs(os.path.dirname(f"{srcdir}/{name}"), exist_ok=True)
+                with open(f"{srcdir}/{name}", "w", encoding="utf-8") as fh:
+                    fh.write(content)
+            idl = f"{srcdir}/a/nsIFoo.idl"
+            outdir = f"{srcdir}/obj/src/main/java/org/example"
+            os.makedirs(outdir)
+
+            with open(f"{outdir}/nsIFoo.java", "w", encoding="utf-8") as fd:
+                deps = java.write_java(fd, idl, srcdir, ["b"])
+            self.assertEqual(
+                deps,
+                {
+                    idl,
+                    f"{srcdir}/b/nsIBar.idl",
+                    f"{srcdir}/xpcom/base/nsISupports.idl",
+                },
+            )
+            with open(f"{outdir}/nsIFoo.java", "w", encoding="utf-8") as fd:
+                self.assertEqual(
+                    java.write_java(fd, idl, srcdir, [f"{srcdir}/b"]), deps
+                )
+            with open(f"{outdir}/nsIFoo.java", encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+            self.assertEqual(
+                lines[1],
+                " * DO NOT EDIT.  THIS FILE IS GENERATED FROM $SRCDIR/a/nsIFoo.idl",
+            )
+            self.assertEqual(lines[4], "package org.example;")
+            self.assertEqual(
+                lines[9:],
+                [
+                    "  public static final int FOO = 2;",
+                    "  public static final int BAR = 1;",
+                    "}",
+                ],
+            )
+
+            with open(f"{outdir}/nsIFoo.java", "w", encoding="utf-8") as fd:
+                with self.assertRaisesRegex(xpidl.IDLError, "nsIBar.idl' not found"):
+                    java.write_java(fd, idl, srcdir, [])
+            with open(f"{outdir}/nsIMissing.java", "w", encoding="utf-8") as fd:
+                with self.assertRaisesRegex(Exception, "has no interface nsIMissing"):
+                    java.write_java(fd, idl, srcdir, ["b"])
+            with open(
+                f"{srcdir}/obj/src/main/java/nsIFoo.java", "w", encoding="utf-8"
+            ) as fd:
+                with self.assertRaisesRegex(Exception, "in a package under src"):
+                    java.write_java(fd, idl, srcdir, ["b"])
 
 
 if __name__ == "__main__":
