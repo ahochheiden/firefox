@@ -391,6 +391,14 @@ def symbols_handling(obj):
     return None
 
 
+def unit_test_pdb_install_target(obj):
+    """Where the build also copies the ``.pdb`` of a C++ unit test, relative
+    to the object directory, or None when it copies none."""
+    if obj.is_unit_test and obj.config.substs.get("MOZ_COPY_PDBS"):
+        return CPP_UNIT_TESTS_INSTALL_TARGET
+    return None
+
+
 def linkable_install_target(obj):
     """Where the build installs a copy of what a linkable produces, relative to
     the object directory, or None when it installs none.
