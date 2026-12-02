@@ -35,8 +35,6 @@ endif
 
 endif
 
-EXEC			= exec
-
 #
 # Library rules
 #
@@ -102,11 +100,6 @@ define SUBMAKE # $(call SUBMAKE,target,directory,static)
 
 endef # The extra line is important here! don't delete it
 
-define TIER_DIR_SUBMAKE
-$(call SUBMAKE,$(4),$(3),$(5))
-
-endef # Ths empty line is important.
-
 ifneq (,$(strip $(DIRS)))
 LOOP_OVER_DIRS = \
   $(foreach dir,$(DIRS),$(call SUBMAKE,$@,$(dir)))
@@ -130,13 +123,8 @@ endif
 #
 TAG_PROGRAM		= xargs etags -a
 
-ifeq ($(USE_TVFS),1)
-IFLAGS1 = -rb
-IFLAGS2 = -rb
-else
 IFLAGS1 = -m 644
 IFLAGS2 = -m 755
-endif
 ################################################################################
 
 # Ensure the build config is up to date. This is done automatically when builds
@@ -168,14 +156,6 @@ endif
 # default rule before including rules.mk
 default all::
 	$(foreach tier,$(TIERS),$(call SUBMAKE,$(tier)))
-
-ifdef BUILD_VERBOSE_LOG
-ECHO := echo
-QUIET :=
-else
-ECHO := true
-QUIET := -q
-endif
 
 # Dependencies which, if modified, should cause everything to rebuild
 GLOBAL_DEPS += Makefile $(addprefix $(DEPTH)/config/,$(INCLUDED_AUTOCONF_MK)) $(DEPTH)/config/compile-flags.mk $(DEPTH)/config/link-flags.mk $(MOZILLA_DIR)/config/config.mk
@@ -336,9 +316,6 @@ $(SHARED_LIBRARY): $(OBJS) $(STATIC_LIB_DEPS) $(GLOBAL_DEPS) $(call mkdir_deps,$
 	$(RM) $@
 	$(MKSHLIB) $($(notdir $@)_OBJS) $(filter %.res,$^) $(SHARED_LIBRARY_LINK_FLAGS) $(STATIC_LIBS) $(SHARED_LIBS) $(OS_LIBS)
 	$(call py_action,check_binary,$@)
-
-ifeq (clang-cl_WINNT,$(CC_TYPE)_$(OS_ARCH))
-endif	# WINNT && !GCC
 	chmod +x $@
 ifdef ENABLE_STRIP
 	$(STRIP) $(STRIP_FLAGS) $@
@@ -545,15 +522,6 @@ endif
 # Cancel GNU make built-in implicit rules
 MAKEFLAGS += -r
 
-ifneq (,$(filter WINNT,$(OS_ARCH)))
-SEP := ;
-else
-SEP := :
-endif
-
-EMPTY :=
-SPACE := $(EMPTY) $(EMPTY)
-
 #############################################################################
 # MDDEPDIR is the subdirectory where all the dependency files are placed.
 #   This uses a make rule (instead of a macro) to support parallel
@@ -720,12 +688,9 @@ CHECK_FROZEN_VARIABLES = $(foreach var,$(FREEZE_VARIABLES), \
 libs export::
 	$(CHECK_FROZEN_VARIABLES)
 
-.DEFAULT_GOAL := $(or $(OVERRIDE_DEFAULT_GOAL),default)
+.DEFAULT_GOAL := default
 
 #############################################################################
 # Derived targets and dependencies
 
 include $(MOZILLA_DIR)/config/makefiles/autotargets.mk
-ifneq ($(NULL),$(AUTO_DEPS))
-  default all libs tools export:: $(AUTO_DEPS)
-endif
