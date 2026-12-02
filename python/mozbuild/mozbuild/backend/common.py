@@ -955,7 +955,6 @@ class CommonBackend(BuildBackend):
         parent directory for non-en-US locales.
         """
         ab_cd = self.environment.substs["MOZ_UI_LOCALE"]
-        l10nbase = mozpath.join(self.environment.substs["L10NBASEDIR"], ab_cd)
         # Filenames from LOCALIZED_FILES will start with en-US/.
         if filename.startswith("en-US/"):
             e, filename = filename.split("en-US/")
@@ -964,11 +963,34 @@ class CommonBackend(BuildBackend):
             return mozpath.join(
                 self.environment.topsrcdir, relativesrcdir, "en-US", filename
             )
+        l10nbase = mozpath.join(self.environment.substs["L10NBASEDIR"], ab_cd)
         if mozpath.basename(relativesrcdir) == "locales":
             l10nrelsrcdir = mozpath.dirname(relativesrcdir)
         else:
             l10nrelsrcdir = relativesrcdir
         return mozpath.join(l10nbase, l10nrelsrcdir, filename)
+
+    def localized_input_path(self, obj, path):
+        """Return the path of a locale specific input of a localized generated
+        file, for the locale of the build, or None for any other input."""
+        if not obj.localized:
+            return None
+        # Localized generated files can have locale-specific inputs, which
+        # are indicated by paths starting with `en-US/` or containing
+        # `locales/en-US/`.
+        if "locales/en-US" in path:
+            # We need an "absolute source path" relative to
+            # topsrcdir, like "/source/path".
+            if not path.startswith("/"):
+                path = "/" + mozpath.relpath(path.full_path, obj.topsrcdir)
+            e, f = path.split("locales/en-US/", 1)
+            assert f
+            return self.localized_path(f"{e.removeprefix('/')}locales", f)
+        if path.startswith("en-US/"):
+            e, f = path.split("en-US/", 1)
+            assert not e
+            return self.localized_path(obj.relsrcdir, f)
+        return None
 
     def _write_rust_xpidl_summary(self, manager):
         """Write out a rust file which includes the generated xpcom rust modules"""
