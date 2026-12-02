@@ -1,0 +1,9 @@
+# Any copyright is dedicated to the Public Domain.
+# http://creativecommons.org/publicdomain/zero/1.0/
+
+DIST_INSTALL = False
+DIRS += ["inject"]
+
+HOST_SOURCES += ["relrhack.cpp"]
+
+HostProgram("ld.lld")

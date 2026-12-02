@@ -1,0 +1,26 @@
+# Any copyright is dedicated to the Public Domain.
+# http://creativecommons.org/publicdomain/zero/1.0/
+
+
+@template
+def HostProgram(name):
+    HOST_PROGRAM = name
+
+
+@template
+def Library(name):
+    LIBRARY_NAME = name
+
+
+@template
+def Program(name):
+    PROGRAM = name
+
+
+@template
+def SharedLibrary(name):
+    FORCE_SHARED_LIB = True
+    LIBRARY_NAME = name
+
+
+DIRS += ["elfhack", "lib", "prog"]

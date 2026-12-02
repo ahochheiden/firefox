@@ -422,6 +422,21 @@ CONFIGS = defaultdict(
                 "OS_TARGET": "Linux",
             },
         },
+        "relrhack": {
+            "defines": {},
+            "substs": {
+                "COMPILE_ENVIRONMENT": "1",
+                "BIN_SUFFIX": "",
+                "HOST_BIN_SUFFIX": "",
+                "OBJ_SUFFIX": "o",
+                "LIB_SUFFIX": "a",
+                "DLL_PREFIX": "lib",
+                "DLL_SUFFIX": ".so",
+                "OS_TARGET": "Linux",
+                "RELRHACK": "1",
+                "RELRHACK_LINKER": "ld.lld",
+            },
+        },
         "shared-lib-paths": {
             "defines": {},
             "substs": {

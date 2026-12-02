@@ -1696,6 +1696,34 @@ class TestEmitterBasic(unittest.TestCase):
             ["!foo.symbols", "!generated.rsp"],
         )
 
+    def test_relrhack_link_deps(self):
+        """Test that shared libraries, and not programs, link against the
+        relrhack linker and the injected object."""
+        relrhack = {"RELRHACK": "1", "RELRHACK_LINKER": "ld.lld"}
+        objs = self.read_topsrcdir(self.reader("relrhack", extra_substs=relrhack))
+        libs = [o for o in objs if isinstance(o, SharedLibrary)]
+        self.assertEqual(len(libs), 1)
+        self.assertEqual(
+            [str(d) for d in libs[0].extra_link_deps],
+            [
+                "!/elfhack/ld.lld.hostprog",
+                "!/elfhack/inject/x86_64.obj",
+            ],
+        )
+        programs = [o for o in objs if isinstance(o, Program)]
+        self.assertEqual(len(programs), 1)
+        self.assertEqual(programs[0].extra_link_deps, [])
+
+        objs = self.read_topsrcdir(self.reader("relrhack"))
+        libs = [o for o in objs if isinstance(o, SharedLibrary)]
+        self.assertEqual(libs[0].extra_link_deps, [])
+
+    def test_relrhack_missing_linker(self):
+        """Test that RELRHACK without the relrhack linker is an error."""
+        relrhack = {"RELRHACK": "1", "RELRHACK_LINKER": "ld.bfd"}
+        with self.assertRaisesRegex(Exception, "ld.bfd host program"):
+            self.read_topsrcdir(self.reader("relrhack", extra_substs=relrhack))
+
     def test_extra_link_deps_no_linkable(self):
         """Test that EXTRA_LINK_DEPS without a linkable is an error."""
         reader = self.reader("extra-link-deps-no-linkable")

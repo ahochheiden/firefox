@@ -3611,6 +3611,25 @@ class TestRecursiveMakeBackend(BackendTester):
                 content = fh.read()
             self.assertNotIn("-object_path_lto", content)
 
+    def test_relrhack_link_deps(self):
+        """Test that shared libraries, and not programs, link against and wait
+        for the relrhack linker and the injected object."""
+        env = self._consume("relrhack", RecursiveMakeBackend)
+
+        with open(mozpath.join(env.topobjdir, "lib", "backend.mk")) as fh:
+            lib_content = fh.read()
+        self.assertIn("libfoo.so: $(DEPTH)/elfhack/ld.lld\n", lib_content)
+        self.assertIn("libfoo.so: $(DEPTH)/elfhack/inject/x86_64.o\n", lib_content)
+
+        with open(mozpath.join(env.topobjdir, "prog", "backend.mk")) as fh:
+            self.assertNotIn("elfhack", fh.read())
+
+        with open(mozpath.join(env.topobjdir, "root-deps.mk")) as fh:
+            deps = fh.read()
+        self.assertIn("lib/target: elfhack/host\n", deps)
+        self.assertIn("lib/target: elfhack/inject/target-objects\n", deps)
+        self.assertNotIn("prog/target: elfhack", deps)
+
     def test_extra_link_deps(self):
         """Test that EXTRA_LINK_DEPS is handled properly."""
         env = self._consume("extra-link-deps", RecursiveMakeBackend)
