@@ -4,6 +4,14 @@
 
 package org.mozilla.geckoview;
 
+import static org.mozilla.gecko.xpidl.nsIWebProgressListener.STATE_COOKIES_BLOCKED_ALL;
+import static org.mozilla.gecko.xpidl.nsIWebProgressListener.STATE_COOKIES_BLOCKED_FOREIGN;
+import static org.mozilla.gecko.xpidl.nsIWebProgressListener.STATE_COOKIES_BLOCKED_SOCIALTRACKER;
+import static org.mozilla.gecko.xpidl.nsIWebProgressListener.STATE_COOKIES_BLOCKED_TRACKER;
+import static org.mozilla.gecko.xpidl.nsIWebProgressListener.STATE_COOKIES_LOADED;
+import static org.mozilla.gecko.xpidl.nsIWebProgressListener.STATE_COOKIES_LOADED_SOCIALTRACKER;
+import static org.mozilla.gecko.xpidl.nsIWebProgressListener.STATE_COOKIES_LOADED_TRACKER;
+
 import android.annotation.SuppressLint;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -2349,15 +2357,6 @@ public class ContentBlocking {
     }
     return SafeBrowsing.NONE;
   }
-
-  // Match flags with nsIWebProgressListener.idl.
-  private static final long STATE_COOKIES_LOADED = 0x8000L;
-  private static final long STATE_COOKIES_LOADED_TRACKER = 0x40000L;
-  private static final long STATE_COOKIES_LOADED_SOCIALTRACKER = 0x80000L;
-  private static final long STATE_COOKIES_BLOCKED_TRACKER = 0x20000000L;
-  private static final long STATE_COOKIES_BLOCKED_SOCIALTRACKER = 0x01000000L;
-  private static final long STATE_COOKIES_BLOCKED_ALL = 0x40000000L;
-  private static final long STATE_COOKIES_BLOCKED_FOREIGN = 0x80L;
 
   /* package */ static boolean isBlockingGeckoCbCat(final long geckoCat) {
     return (geckoCat

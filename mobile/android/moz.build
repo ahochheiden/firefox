@@ -63,6 +63,11 @@ XPIDLJavaConstants(
     "/netwerk/base/nsINetworkLinkService.idl",
 )
 
+XPIDLJavaConstants(
+    "geckoview/src/main/java/org/mozilla/gecko/xpidl/nsIWebProgressListener.java",
+    "/uriloader/base/nsIWebProgressListener.idl",
+)
+
 GeneratedFile(
     "geckoview/src/main/java/org/mozilla/geckoview/CrashReport.java",
     script="/toolkit/crashreporter/annotations/generate.py",
