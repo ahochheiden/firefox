@@ -16,7 +16,11 @@ from mozpack.manifests import InstallManifest
 from mozunit import main
 
 from mozbuild.backend import get_backend_class
-from mozbuild.backend.common import file_installs, locale_repack_description
+from mozbuild.backend.common import (
+    file_installs,
+    install_manifest_base,
+    locale_repack_description,
+)
 from mozbuild.backend.recursivemake import RecursiveMakeBackend, RecursiveMakeTraversal
 from mozbuild.backend.test_manifest import TestManifestBackend
 from mozbuild.frontend.data import FinalTargetFiles
@@ -1216,6 +1220,15 @@ class TestRecursiveMakeBackend(BackendTester):
         self.assertEqual(
             installs, [("pattern", (env.topsrcdir, "*.xyz"), "dist/bin/foo")]
         )
+
+    def test_install_manifest_base(self):
+        self.assertEqual(install_manifest_base("_tests/x"), "_tests")
+        with self.assertRaisesRegex(Exception, "^Cannot install to foo$"):
+            install_manifest_base("foo")
+        with self.assertRaisesRegex(
+            Exception, "^Cannot install localized files to _tests/x$"
+        ):
+            install_manifest_base("_tests/x", localized=True)
 
     def test_objdir_pp_files(self):
         env = self._consume("objdir-pp-files", RecursiveMakeBackend)

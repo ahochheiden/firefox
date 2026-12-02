@@ -18,13 +18,15 @@ from mozshellutil import quote as shell_quote
 from mozbuild import frontend
 from mozbuild.backend.common import (
     CPP_UNIT_TESTS_INSTALL_TARGET,
+    INSTALL_MANIFEST_BASES,
     PREBUILT_LIBRARY_SUFFIXES,
     TARGET_ACTIONS,
-    add_preprocess_entry,
+    add_file_installs,
+    add_preprocessed_file_installs,
     add_test_installs,
     chrome_manifest_contents,
     configured_defines,
-    file_installs,
+    install_manifest_base,
     linkable_install_target,
     locale_repack_description,
     objdir_preprocess_entries,
@@ -356,7 +358,7 @@ class RecursiveMakeBackend(MakeBackend):
     recursive make and thus will need this backend.
     """
 
-    INSTALL_MANIFEST_BASES = ("dist/bin", "dist/xpi-stage", "_tests", "dist/include")
+    INSTALL_MANIFEST_BASES = INSTALL_MANIFEST_BASES
     BUILT_INSTALL_MANIFESTS = "_build_manifests/built"
     TARGETS = {
         "analysis-prereqs": ["pre-export", "export", "pre-compile"],
@@ -739,7 +741,7 @@ class RecursiveMakeBackend(MakeBackend):
             self._process_localized_files(obj, obj.files)
 
         elif isinstance(obj, LocalizedPreprocessedFiles):
-            self._process_localized_pp_files(obj, obj.files)
+            self._process_installed_pp_files(obj, obj.files)
 
         elif isinstance(obj, FinalTargetFiles):
             self._process_final_target_files(obj, obj.files, backend_file)
@@ -2159,35 +2161,24 @@ class RecursiveMakeBackend(MakeBackend):
 
     def _process_final_target_files(self, obj, files, backend_file):
         target = obj.install_target
-        path = mozpath.basedir(target, self.INSTALL_MANIFEST_BASES)
-        if not path:
-            raise Exception("Cannot install to " + target)
-
-        manifest = path.replace("/", "_")
 
         # We don't necessarily want to combine these, because non-wildcard
         # absolute files tend to be libraries, and we don't want to mix
         # those in with objdir headers that will be installed during export.
         # (See bug 1642882 for details.)
         groups = {}
-        for kind, source, dest in file_installs(obj, files):
-            install_manifest = self._install_manifests[manifest]
-            manifest_dest = dest[len(path) + 1 :]
-            if kind == "pattern":
-                install_manifest.add_pattern_link(*source, manifest_dest)
-            elif kind == "link":
-                install_manifest.add_link(source.full_path, manifest_dest)
+        for kind, source, dest in add_file_installs(
+            self._install_manifests, obj, files
+        ):
+            objdir_files, renamed_objdir_files, absolute_files = groups.setdefault(
+                mozpath.dirname(dest), ([], [], [])
+            )
+            if kind == "prebuilt":
+                absolute_files.append(source.full_path)
+            elif source.target_basename != mozpath.basename(source.full_path):
+                renamed_objdir_files.append(source)
             else:
-                install_manifest.add_optional_exists(manifest_dest)
-                objdir_files, renamed_objdir_files, absolute_files = groups.setdefault(
-                    mozpath.dirname(dest), ([], [], [])
-                )
-                if kind == "prebuilt":
-                    absolute_files.append(source.full_path)
-                elif source.target_basename != mozpath.basename(source.full_path):
-                    renamed_objdir_files.append(source)
-                else:
-                    objdir_files.append(source)
+                objdir_files.append(source)
 
         for dest_dir, (
             objdir_files,
@@ -2269,40 +2260,21 @@ class RecursiveMakeBackend(MakeBackend):
         reads that track sees the whole install rather than only the part that
         needed no preprocessing.
         """
-        target = obj.install_target
-        base = mozpath.basedir(target, self.INSTALL_MANIFEST_BASES)
-        if not base:
-            raise Exception("Cannot install to " + target)
-        install_manifest = self._install_manifests[base.replace("/", "_")]
-        reltarget = mozpath.relpath(target, base)
-
+        localized = isinstance(obj, LocalizedPreprocessedFiles)
+        base = install_manifest_base(obj.install_target, localized)
         for dep in obj.extra_deps:
             self._add_install_manifest_dep(base, dep)
-
-        for path, walk_files in files.walk():
-            dest_dir = mozpath.join(reltarget, path)
-            for f in walk_files:
-                if isinstance(f, ObjDirPath):
-                    self._add_install_manifest_dep(base, f)
-                self._add_preprocess_entry(
-                    install_manifest,
-                    obj,
-                    f.full_path,
-                    dest_dir,
-                    FinalTargetPreprocessedFiles.get_obj_basename(f),
-                )
-
-    def _add_preprocess_entry(self, install_manifest, obj, source, dest_dir, basename):
-        add_preprocess_entry(
-            install_manifest,
-            source,
-            obj.install_target,
-            dest_dir,
-            basename,
+        if not localized:
+            for _, walk_files in files.walk():
+                for f in walk_files:
+                    if isinstance(f, ObjDirPath):
+                        self._add_install_manifest_dep(base, f)
+        add_preprocessed_file_installs(
+            self._install_manifests,
+            obj,
+            files,
             mozpath.join(self.environment.topobjdir, ".deps"),
-            obj.defines.defines if obj.defines else None,
             self._configured_defines,
-            isinstance(obj, LocalizedPreprocessedFiles),
         )
 
     def _add_install_manifest_dep(self, base, path):
@@ -2356,53 +2328,12 @@ class RecursiveMakeBackend(MakeBackend):
             deps = " ".join(self._pretty_path(d, backend_file) for d in obj.extra_deps)
             backend_file.write(f"{track}: {deps}\n")
 
-    def _localized_install_manifest(self, obj):
-        """The manifest a localized install belongs to, its base, and where
-        under it the install lands.
-
-        A locale other than the source one is staged from the merge tree by the
-        locale staging action, so what is installed here reads from the source
-        tree and is described the same way as any other install.
-        """
-        target = obj.install_target
-        base = mozpath.basedir(target, ("dist/bin",))
-        if not base:
-            raise Exception("Cannot install localized files to " + target)
-        return (
-            self._install_manifests[base.replace("/", "_")],
-            base,
-            mozpath.relpath(target, base),
-        )
-
     def _process_localized_files(self, obj, files):
-        install_manifest, base, _ = self._localized_install_manifest(obj)
-
-        for kind, source, dest in file_installs(obj, files):
-            manifest_dest = dest[len(base) + 1 :]
-            if kind == "pattern":
-                install_manifest.add_pattern_link(*source, manifest_dest)
-                continue
-            if kind == "built":
-                # An output of LOCALIZED_GENERATED_FILES, generated where it
-                # was declared and installed from the top level Makefile.
-                self._add_install_manifest_dep(base, source)
-            install_manifest.add_link(source.full_path, mozpath.normpath(manifest_dest))
-
-    def _process_localized_pp_files(self, obj, files):
-        install_manifest, base, reltarget = self._localized_install_manifest(obj)
-        for dep in obj.extra_deps:
-            self._add_install_manifest_dep(base, dep)
-
-        for path, file_list in files.walk():
-            dest_dir = mozpath.join(reltarget, path)
-            for f in file_list:
-                self._add_preprocess_entry(
-                    install_manifest,
-                    obj,
-                    f.full_path,
-                    dest_dir,
-                    FinalTargetPreprocessedFiles.get_obj_basename(f),
-                )
+        base = install_manifest_base(obj.install_target, localized=True)
+        for _, source, _ in add_file_installs(self._install_manifests, obj, files):
+            # An output of LOCALIZED_GENERATED_FILES, generated where it
+            # was declared and installed from the top level Makefile.
+            self._add_install_manifest_dep(base, source)
 
     def _process_objdir_files(self, obj, files, backend_file):
         for path, file_list in files.walk():
