@@ -1413,10 +1413,15 @@ def select_build_steps(what, substs, directory=None):
         )
     steps = [t for t in what if t in BUILD_STEPS or t in TARGET_ACTIONS]
     if disabled := [
-        step for step in steps if step in BUILD_STEPS and step not in enabled_steps
+        step
+        for step in steps
+        if (step in BUILD_STEPS and step not in enabled_steps)
+        or (step == "mozjs-install" and not substs.get("JS_STANDALONE"))
     ]:
         raise ValueError(f"Not enabled in this build: {', '.join(disabled)}")
     targets = [t for t in what if t not in steps]
+    if "mozjs-install" in steps and not targets:
+        targets = ["default"]
     if {"all", "default"} & set(targets):
         steps = [*enabled_steps, *(s for s in steps if s not in BUILD_STEPS)]
     return steps, targets
@@ -1481,6 +1486,7 @@ TARGET_ACTIONS = {
     "stage-package": _package_configured("stage"),
     "install": _package_configured("install"),
     "package-compare": lambda substs: ("mozbuild.action.package_compare",),
+    "mozjs-install": lambda substs: ("mozbuild.action.mozjs_install",),
 }
 
 # Dependencies between automation build steps
