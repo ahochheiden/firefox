@@ -18,6 +18,7 @@ from mozunit import main
 from mozbuild.backend import get_backend_class
 from mozbuild.backend.common import (
     COMPILE_DESCRIPTIONS,
+    LINK_DESCRIPTIONS,
     file_installs,
     install_manifest_base,
     locale_repack_description,
@@ -612,6 +613,37 @@ class TestRecursiveMakeBackend(BackendTester):
             ],
         )
         self.assertEqual(list(COMPILE_DESCRIPTIONS), sorted(COMPILE_DESCRIPTIONS))
+
+    def _link_flags(self, substs):
+        env = self._get_environment("sources", substs=substs)
+        env = self._consume("sources", RecursiveMakeBackend, env=env)
+        with open(mozpath.join(env.topobjdir, "config", "link-flags.mk")) as fh:
+            return fh.read().splitlines()
+
+    def test_link_flags(self):
+        self.assertEqual(
+            self._link_flags({}),
+            [
+                "HOST_PROGRAM_LINK_FLAGS = $(HOST_LDFLAGS)",
+                "HOST_SHARED_LIBRARY_LINK_FLAGS = $(HOST_LDFLAGS)",
+                "PROGRAM_LINK_FLAGS = $(WIN32_EXE_LDFLAGS) $(LDFLAGS)"
+                " $(PROGRAM_LDFLAGS) $(MOZ_PROGRAM_LDFLAGS)",
+                "SHARED_LIBRARY_LINK_FLAGS = $(DSO_LDOPTS) $(RELRHACK_LDFLAGS)"
+                " $(LDFLAGS) $(EXTRA_DSO_LDOPTS)",
+            ],
+        )
+        self.assertEqual(list(LINK_DESCRIPTIONS), sorted(LINK_DESCRIPTIONS))
+
+    def test_link_flags_host_linker(self):
+        self.assertEqual(
+            self._link_flags({"HOST_CC_TYPE": "clang-cl", "HOST_OS_ARCH": "WINNT"})[:2],
+            [
+                "HOST_PROGRAM_LINK_FLAGS = $(WIN32_EXE_LDFLAGS)"
+                " $(HOST_LINKER_LIBPATHS) $(HOST_LDFLAGS)",
+                "HOST_SHARED_LIBRARY_LINK_FLAGS = $(HOST_LINKER_LIBPATHS)"
+                " $(HOST_LDFLAGS)",
+            ],
+        )
 
     def test_sources(self):
         """Ensure SOURCES, HOST_SOURCES and WASM_SOURCES are handled properly."""

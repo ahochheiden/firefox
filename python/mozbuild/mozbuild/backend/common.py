@@ -228,6 +228,54 @@ def compile_description(kind, canonical_suffix):
     return COMPILE_DESCRIPTIONS.get((kind, canonical_suffix))
 
 
+class LinkDescription(NamedTuple):
+    """Which flag sets one kind of link takes, in command line order.
+
+    ``linker_flag_sets`` come first, and only when the build runs the linker
+    itself. When the compiler driver runs a target link, the driver also takes
+    the ``C_LDFLAGS`` or ``CXX_LDFLAGS`` set of the directory.
+    """
+
+    flag_sets: tuple
+    linker_flag_sets: tuple = ()
+
+
+LINK_DESCRIPTIONS = {
+    "host_program": LinkDescription(
+        ("HOST_LDFLAGS",), ("WIN32_EXE_LDFLAGS", "HOST_LINKER_LIBPATHS")
+    ),
+    "host_shared_library": LinkDescription(
+        ("HOST_LDFLAGS",), ("HOST_LINKER_LIBPATHS",)
+    ),
+    "program": LinkDescription((
+        "WIN32_EXE_LDFLAGS",
+        "LDFLAGS",
+        "PROGRAM_LDFLAGS",
+        "MOZ_PROGRAM_LDFLAGS",
+    )),
+    "shared_library": LinkDescription((
+        "DSO_LDOPTS",
+        "RELRHACK_LDFLAGS",
+        "LDFLAGS",
+        "EXTRA_DSO_LDOPTS",
+    )),
+}
+
+
+def link_flag_sets(kind, substs):
+    """The flag sets the ``kind`` of link ("program", "shared_library",
+    "host_program" or "host_shared_library") takes in this configuration, in
+    command line order."""
+    description = LINK_DESCRIPTIONS[kind]
+    prefix = "HOST_" if kind.startswith("host_") else ""
+    if (substs.get(f"{prefix}CC_TYPE"), substs.get(f"{prefix}OS_ARCH")) == (
+        "clang-cl",
+        "WINNT",
+    ):
+        return description.linker_flag_sets + description.flag_sets
+    return description.flag_sets
+
+
 def _package_configured(mode):
     return lambda substs: (
         "mozbuild.action.package_configured",
