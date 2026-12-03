@@ -276,6 +276,37 @@ def link_flag_sets(kind, substs):
     return description.flag_sets
 
 
+def _package_configured(mode):
+    return lambda substs: (
+        "mozbuild.action.package_configured",
+        f"--mode={mode}",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    )
+
+
+TARGET_ACTIONS = {
+    "package-tests": lambda substs: (
+        "mozbuild.action.package_tests",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    ),
+    "buildsymbols": lambda substs: ("mozbuild.action.package_symbols",),
+    "uploadsymbols": lambda substs: ("mozbuild.action.package_symbols", "--upload"),
+    "package-generated-sources": lambda substs: (
+        "mozbuild.action.package_generated_sources",
+    ),
+    "check": lambda substs: ("mozbuild.action.check_tests",),
+    "package": _package_configured("package"),
+    "upload": lambda substs: (
+        "mozbuild.action.package_upload",
+        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
+    ),
+    "stage-package": _package_configured("stage"),
+    "install": _package_configured("install"),
+    "package-compare": lambda substs: ("mozbuild.action.package_compare",),
+    "mozjs-install": lambda substs: ("mozbuild.action.mozjs_install",),
+}
+
+
 class LocaleRepackDescription(NamedTuple):
     """Where the repack of one locale reads and writes, and how the build
     packages it.

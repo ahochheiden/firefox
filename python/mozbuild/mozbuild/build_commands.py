@@ -212,8 +212,9 @@ def build(
     there are build actions not captured by either. If things don't appear to
     be rebuilding, perform a vanilla `mach build` to rebuild the world.
     """
+    from mozbuild.backend.common import TARGET_ACTIONS
     from mozbuild.base import build_environment
-    from mozbuild.controller.building import TARGET_ACTIONS, BuildDriver
+    from mozbuild.controller.building import BuildDriver
 
     command_context.log_manager.enable_all_structured_loggers()
 

@@ -48,6 +48,7 @@ from rich.live import Live
 from rich.text import Text
 
 from ..backend import get_backend_class
+from ..backend.common import TARGET_ACTIONS
 from ..base import (
     MozbuildObject,
     build_environment,
@@ -1411,7 +1412,7 @@ def select_build_steps(what, substs, directory=None):
         raise ValueError(
             "Use `./mach build mozjs-install` to install a standalone SpiderMonkey build"
         )
-    steps = [t for t in what if t in BUILD_STEPS or t in TARGET_ACTIONS]
+    steps = [t for t in what if t in BUILD_STEPS or t in DRIVER_STEPS]
     if disabled := [
         step
         for step in steps
@@ -1452,42 +1453,16 @@ AUTOMATION_STEPS = {
 }
 
 
-def _package_configured(mode):
-    return lambda substs: (
-        "mozbuild.action.package_configured",
-        f"--mode={mode}",
-        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
-    )
-
-
-AUTOMATION_STEP_ACTIONS = {
-    "package-tests": lambda substs: (
-        "mozbuild.action.package_tests",
-        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
-    ),
-    "buildsymbols": lambda substs: ("mozbuild.action.package_symbols",),
-    "uploadsymbols": lambda substs: ("mozbuild.action.package_symbols", "--upload"),
-    "package-generated-sources": lambda substs: (
-        "mozbuild.action.package_generated_sources",
-    ),
-    "check": lambda substs: ("mozbuild.action.check_tests",),
-    "package": _package_configured("package"),
-    "upload": lambda substs: (
-        "mozbuild.action.package_upload",
-        f"--ab-cd={substs['MOZ_UI_LOCALE']}",
-    ),
-}
-
-TARGET_ACTIONS = {
-    **{
-        step: AUTOMATION_STEP_ACTIONS[step]
-        for step in ("package-tests", "check", "package", "upload")
-    },
-    "stage-package": _package_configured("stage"),
-    "install": _package_configured("install"),
-    "package-compare": lambda substs: ("mozbuild.action.package_compare",),
-    "mozjs-install": lambda substs: ("mozbuild.action.mozjs_install",),
-}
+DRIVER_STEPS = (
+    "package-tests",
+    "check",
+    "package",
+    "upload",
+    "stage-package",
+    "install",
+    "package-compare",
+    "mozjs-install",
+)
 
 # Dependencies between automation build steps
 AUTOMATION_STEP_DEPS = {
@@ -1820,7 +1795,7 @@ class BuildDriver(MozbuildObject):
                 self.log(logging.ERROR, "build_error", {"error": str(e)}, "{error}")
                 return 1
             post_steps = [
-                s for s in steps if s in POST_BUILD_STEPS or s in TARGET_ACTIONS
+                s for s in steps if s in POST_BUILD_STEPS or s in DRIVER_STEPS
             ]
             pre_steps = [s for s in steps if s not in post_steps]
 
@@ -2678,7 +2653,7 @@ class BuildDriver(MozbuildObject):
                             [
                                 self.substs["PYTHON3"],
                                 "-m",
-                                *AUTOMATION_STEP_ACTIONS[step](self.substs),
+                                *TARGET_ACTIONS[step](self.substs),
                             ],
                             cwd=self.topobjdir,
                             append_env=append_env,

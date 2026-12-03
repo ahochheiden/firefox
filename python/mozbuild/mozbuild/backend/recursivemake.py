@@ -22,6 +22,7 @@ from mozbuild.backend.common import (
     INSTALL_MANIFEST_BASES,
     LINK_DESCRIPTIONS,
     PREBUILT_LIBRARY_SUFFIXES,
+    TARGET_ACTIONS,
     add_chrome_manifests,
     add_file_installs,
     add_generated_headers,
@@ -1140,13 +1141,8 @@ class RecursiveMakeBackend(MakeBackend):
             rule = root_deps_mk.create_rule([f"install-{underscored}"])
             rule.add_dependencies([f"install-{manifest}"])
 
-        from mozbuild.controller.building import (
-            AUTOMATION_STEP_ACTIONS,
-            TARGET_ACTIONS,
-        )
-
         substs = {**self.environment.substs, "MOZ_UI_LOCALE": "$(AB_CD)"}
-        actions = {**AUTOMATION_STEP_ACTIONS, **TARGET_ACTIONS}
+        actions = dict(TARGET_ACTIONS)
         del actions["mozjs-install"]
         if substs.get("JS_STANDALONE"):
             del actions["install"]
