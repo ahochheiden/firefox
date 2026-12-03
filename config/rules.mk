@@ -42,7 +42,7 @@ EXEC			= exec
 #
 
 ifeq (clang-cl_WINNT,$(CC_TYPE)_$(OS_ARCH))
-MKSHLIB = $(LINKER) -NOLOGO -DLL -OUT:$@ $(DSO_LDOPTS)
+MKSHLIB = $(LINKER) -NOLOGO -DLL -OUT:$@
 else
 ifdef LIB_IS_C_ONLY
 MKSHLIB = $(CC)
@@ -55,7 +55,7 @@ ifneq (WINNT,$(OS_ARCH))
 MKSHLIB += $(COMPUTED_CXX_LDFLAGS)
 endif
 endif
-MKSHLIB += $(DSO_LDOPTS) -o $@
+MKSHLIB += -o $@
 endif
 
 ifdef COMPILE_ENVIRONMENT
@@ -178,7 +178,7 @@ QUIET := -q
 endif
 
 # Dependencies which, if modified, should cause everything to rebuild
-GLOBAL_DEPS += Makefile $(addprefix $(DEPTH)/config/,$(INCLUDED_AUTOCONF_MK)) $(DEPTH)/config/compile-flags.mk $(MOZILLA_DIR)/config/config.mk
+GLOBAL_DEPS += Makefile $(addprefix $(DEPTH)/config/,$(INCLUDED_AUTOCONF_MK)) $(DEPTH)/config/compile-flags.mk $(DEPTH)/config/link-flags.mk $(MOZILLA_DIR)/config/config.mk
 
 ##############################################
 ifdef COMPILE_ENVIRONMENT
@@ -216,12 +216,12 @@ $(PROGRAM): $(PROGOBJS) $(STATIC_LIB_DEPS) $(GLOBAL_DEPS) $(call mkdir_deps,$(FI
 	$(REPORT_BUILD)
 	$(call BUILDSTATUS,START_Program $(@F))
 ifeq (clang-cl_WINNT,$(CC_TYPE)_$(OS_ARCH))
-	$(LINKER) -OUT:$@ -IMPLIB:$(basename $(@F)).lib $(WIN32_EXE_LDFLAGS) $(COMPUTED_PROGRAM_LDFLAGS) $(LDFLAGS) $(MOZ_PROGRAM_LDFLAGS) $($(notdir $@)_OBJS) $(filter %.res,$^) $(STATIC_LIBS) $(SHARED_LIBS) $(OS_LIBS)
+	$(LINKER) -OUT:$@ -IMPLIB:$(basename $(@F)).lib $(PROGRAM_LINK_FLAGS) $($(notdir $@)_OBJS) $(filter %.res,$^) $(STATIC_LIBS) $(SHARED_LIBS) $(OS_LIBS)
 ifdef WINCHECKSEC
 	$(call py_action,check_binary $(@F),$@)
 endif
 else # !WINNT || !clang-cl
-	$(call EXPAND_CC_OR_CXX,$@) -o $@ $(COMPUTED_CXX_LDFLAGS) $($(notdir $@)_OBJS) $(filter %.res,$^) $(WIN32_EXE_LDFLAGS) $(LDFLAGS) $(STATIC_LIBS) $(COMPUTED_PROGRAM_LDFLAGS) $(MOZ_PROGRAM_LDFLAGS) $(SHARED_LIBS) $(OS_LIBS)
+	$(call EXPAND_CC_OR_CXX,$@) -o $@ $(COMPUTED_CXX_LDFLAGS) $($(notdir $@)_OBJS) $(filter %.res,$^) $(PROGRAM_LINK_FLAGS) $(STATIC_LIBS) $(SHARED_LIBS) $(OS_LIBS)
 	$(call py_action,check_binary $(@F),$@)
 endif # WINNT && clang-cl
 
@@ -234,12 +234,12 @@ $(HOST_PROGRAM): $(HOST_PROGOBJS) $(HOST_LIBS) $(GLOBAL_DEPS) $(call mkdir_deps,
 	$(REPORT_BUILD)
 	$(call BUILDSTATUS,START_Program $(@F))
 ifeq (clang-cl_WINNT,$(HOST_CC_TYPE)_$(HOST_OS_ARCH))
-	$(HOST_LINKER) -OUT:$@ $($(notdir $@)_OBJS) $(WIN32_EXE_LDFLAGS) $(HOST_LDFLAGS) $(HOST_LINKER_LIBPATHS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
+	$(HOST_LINKER) -OUT:$@ $($(notdir $@)_OBJS) $(HOST_PROGRAM_LINK_FLAGS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
 else
 ifeq ($(HOST_CPP_PROG_LINK),1)
-	$(HOST_CXX) -o $@ $(HOST_CXX_LDFLAGS) $(HOST_LDFLAGS) $($(notdir $@)_OBJS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
+	$(HOST_CXX) -o $@ $(COMPUTED_HOST_CXX_LDFLAGS) $(HOST_PROGRAM_LINK_FLAGS) $($(notdir $@)_OBJS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
 else
-	$(HOST_CC) -o $@ $(HOST_C_LDFLAGS) $(HOST_LDFLAGS) $($(notdir $@)_OBJS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
+	$(HOST_CC) -o $@ $(COMPUTED_HOST_C_LDFLAGS) $(HOST_PROGRAM_LINK_FLAGS) $($(notdir $@)_OBJS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
 endif # HOST_CPP_PROG_LINK
 endif
 	$(call BUILDSTATUS,END_Program $(@F))
@@ -261,12 +261,12 @@ $(SIMPLE_PROGRAMS):
 	$(REPORT_BUILD)
 	$(call BUILDSTATUS,START_Program $(@F))
 ifeq (clang-cl_WINNT,$(CC_TYPE)_$(OS_ARCH))
-	$(LINKER) -out:$@ $($@_OBJS) $(filter %.res,$^) $(WIN32_EXE_LDFLAGS) $(COMPUTED_PROGRAM_LDFLAGS) $(LDFLAGS) $(MOZ_PROGRAM_LDFLAGS) $(STATIC_LIBS) $(SHARED_LIBS) $(OS_LIBS)
+	$(LINKER) -out:$@ $($@_OBJS) $(filter %.res,$^) $(PROGRAM_LINK_FLAGS) $(STATIC_LIBS) $(SHARED_LIBS) $(OS_LIBS)
 ifdef WINCHECKSEC
 	$(call py_action,check_binary $(@F),$@)
 endif
 else
-	$(call EXPAND_CC_OR_CXX,$@) $(COMPUTED_CXX_LDFLAGS) -o $@ $($@_OBJS) $(filter %.res,$^) $(WIN32_EXE_LDFLAGS) $(LDFLAGS) $(STATIC_LIBS) $(COMPUTED_PROGRAM_LDFLAGS) $(MOZ_PROGRAM_LDFLAGS) $(SHARED_LIBS) $(OS_LIBS)
+	$(call EXPAND_CC_OR_CXX,$@) $(COMPUTED_CXX_LDFLAGS) -o $@ $($@_OBJS) $(filter %.res,$^) $(PROGRAM_LINK_FLAGS) $(STATIC_LIBS) $(SHARED_LIBS) $(OS_LIBS)
 	$(call py_action,check_binary $(@F),$@)
 endif # WINNT && clang-cl
 
@@ -279,12 +279,12 @@ $(HOST_SIMPLE_PROGRAMS): host_%$(HOST_BIN_SUFFIX): $(HOST_LIBS) $(GLOBAL_DEPS)
 	$(REPORT_BUILD)
 	$(call BUILDSTATUS,START_Program $(@F))
 ifeq (WINNT_clang-cl,$(HOST_OS_ARCH)_$(HOST_CC_TYPE))
-	$(HOST_LINKER) -OUT:$@ $($(notdir $@)_OBJS) $(WIN32_EXE_LDFLAGS) $(HOST_LDFLAGS) $(HOST_LINKER_LIBPATHS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
+	$(HOST_LINKER) -OUT:$@ $($(notdir $@)_OBJS) $(HOST_PROGRAM_LINK_FLAGS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
 else
 ifeq ($(HOST_CPP_PROG_LINK),1)
-	$(HOST_CXX) $(HOST_CC_OUTOPTION)$@ $(HOST_CXX_LDFLAGS) $(HOST_LDFLAGS) $($(notdir $@)_OBJS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
+	$(HOST_CXX) $(HOST_CC_OUTOPTION)$@ $(COMPUTED_HOST_CXX_LDFLAGS) $(HOST_PROGRAM_LINK_FLAGS) $($(notdir $@)_OBJS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
 else
-	$(HOST_CC) $(HOST_CC_OUTOPTION)$@ $(HOST_C_LDFLAGS) $(HOST_LDFLAGS) $($(notdir $@)_OBJS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
+	$(HOST_CC) $(HOST_CC_OUTOPTION)$@ $(COMPUTED_HOST_C_LDFLAGS) $(HOST_PROGRAM_LINK_FLAGS) $($(notdir $@)_OBJS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
 endif
 endif
 	$(call BUILDSTATUS,END_Program $(@F))
@@ -319,9 +319,9 @@ $(HOST_SHARED_LIBRARY): Makefile
 	$(call BUILDSTATUS,START_SharedLib $@)
 	$(RM) $@
 ifneq (,$(filter clang-cl,$(HOST_CC_TYPE)))
-	$(HOST_LINKER) -DLL -OUT:$@ $($(notdir $@)_OBJS) $(HOST_CXX_LDFLAGS) $(HOST_LDFLAGS) $(HOST_LINKER_LIBPATHS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
+	$(HOST_LINKER) -DLL -OUT:$@ $($(notdir $@)_OBJS) $(COMPUTED_HOST_CXX_LDFLAGS) $(HOST_SHARED_LIBRARY_LINK_FLAGS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
 else
-	$(HOST_CXX) $(HOST_CC_OUTOPTION)$@ $($(notdir $@)_OBJS) $(HOST_CXX_LDFLAGS) $(HOST_LDFLAGS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
+	$(HOST_CXX) $(HOST_CC_OUTOPTION)$@ $($(notdir $@)_OBJS) $(COMPUTED_HOST_CXX_LDFLAGS) $(HOST_SHARED_LIBRARY_LINK_FLAGS) $(HOST_LIBS) $(HOST_EXTRA_LIBS)
 endif
 	$(call BUILDSTATUS,END_SharedLib $@)
 
@@ -334,7 +334,7 @@ $(SHARED_LIBRARY): $(OBJS) $(STATIC_LIB_DEPS) $(GLOBAL_DEPS) $(call mkdir_deps,$
 	$(REPORT_BUILD)
 	$(call BUILDSTATUS,START_SharedLib $@)
 	$(RM) $@
-	$(MKSHLIB) $($(notdir $@)_OBJS) $(filter %.res,$^) $(RELRHACK_LDFLAGS) $(LDFLAGS) $(STATIC_LIBS) $(SHARED_LIBS) $(EXTRA_DSO_LDOPTS) $(OS_LIBS)
+	$(MKSHLIB) $($(notdir $@)_OBJS) $(filter %.res,$^) $(SHARED_LIBRARY_LINK_FLAGS) $(STATIC_LIBS) $(SHARED_LIBS) $(OS_LIBS)
 	$(call py_action,check_binary,$@)
 
 ifeq (clang-cl_WINNT,$(CC_TYPE)_$(OS_ARCH))
