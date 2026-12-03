@@ -1454,14 +1454,12 @@ AUTOMATION_STEPS = {
 
 
 DRIVER_STEPS = (
-    "package-tests",
     "check",
-    "package",
-    "upload",
-    "stage-package",
     "install",
-    "package-compare",
     "mozjs-install",
+    "package-compare",
+    "upload",
+    "uploadsymbols",
 )
 
 # Dependencies between automation build steps
@@ -2649,18 +2647,21 @@ class BuildDriver(MozbuildObject):
                             if stderr_line_handler
                             else None,
                         }
-                        step_status = self.run_process(
-                            [
-                                self.substs["PYTHON3"],
-                                "-m",
-                                *TARGET_ACTIONS[step](self.substs),
-                            ],
-                            cwd=self.topobjdir,
-                            append_env=append_env,
-                            ensure_exit_code=False,
-                            ignore_children=True,
-                            **handlers,
-                        )
+                        if make and step not in DRIVER_STEPS:
+                            step_status = run_make(step, **handlers)
+                        else:
+                            step_status = self.run_process(
+                                [
+                                    self.substs["PYTHON3"],
+                                    "-m",
+                                    *TARGET_ACTIONS[step](self.substs),
+                                ],
+                                cwd=self.topobjdir,
+                                append_env=append_env,
+                                ensure_exit_code=False,
+                                ignore_children=True,
+                                **handlers,
+                            )
                         if not step_status:
                             emit(line_handler, f"BUILDSTATUS TIER_FINISH {step}")
                         return step_status

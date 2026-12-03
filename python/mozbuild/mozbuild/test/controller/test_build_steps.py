@@ -42,23 +42,30 @@ class TestSelectBuildSteps(unittest.TestCase):
 
     def test_select_build_steps_automation_step(self):
         self.assertEqual(
-            select_build_steps(["package-tests", "faster"], {"MOZ_UI_LOCALE": "en-US"}),
-            (["package-tests"], ["faster"]),
+            select_build_steps(["upload", "faster"], {"MOZ_UI_LOCALE": "en-US"}),
+            (["upload"], ["faster"]),
         )
 
     def test_select_build_steps_all_automation_step(self):
         self.assertEqual(
             select_build_steps(
-                ["package-tests", "default"], {**ARTIFACT, "MOZ_UI_LOCALE": "en-US"}
+                ["upload", "default"], {**ARTIFACT, "MOZ_UI_LOCALE": "en-US"}
             ),
-            (["artifact", "package-tests"], ["default"]),
+            (["artifact", "upload"], ["default"]),
         )
 
     def test_select_build_steps_packaging_target(self):
         self.assertEqual(
-            select_build_steps(["stage-package"], {"MOZ_UI_LOCALE": "en-US"}),
-            (["stage-package"], []),
+            select_build_steps(["install"], {"MOZ_UI_LOCALE": "en-US"}),
+            (["install"], []),
         )
+
+    def test_select_build_steps_backend_target(self):
+        for target in ("package", "package-tests", "stage-package", "buildsymbols"):
+            self.assertEqual(
+                select_build_steps([target], {"MOZ_UI_LOCALE": "en-US"}),
+                ([], [target]),
+            )
 
     def test_select_build_steps_install_js_standalone(self):
         with self.assertRaisesRegex(ValueError, "mach build mozjs-install"):

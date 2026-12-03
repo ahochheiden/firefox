@@ -201,7 +201,7 @@ class TestMakeBuild(unittest.TestCase):
                 ("make", "--output-sync=line"),
                 "BUILDSTATUS TIERS buildsymbols uploadsymbols",
                 "BUILDSTATUS TIER_START buildsymbols",
-                ("python3", "-m", "mozbuild.action.package_symbols"),
+                ("make", "--output-sync=line", "buildsymbols"),
                 "BUILDSTATUS TIER_FINISH buildsymbols",
                 "BUILDSTATUS TIER_START uploadsymbols",
                 ("python3", "-m", "mozbuild.action.package_symbols", "--upload"),
@@ -213,7 +213,7 @@ class TestMakeBuild(unittest.TestCase):
                 (call.kwargs["cwd"], call.kwargs["ignore_children"])
                 for call in self.driver.run_process.call_args_list
             ],
-            [(self._tmp.name, True), (self._tmp.name, True)],
+            [(self._tmp.name, True)],
         )
 
     def test_make_build_dump_symbols(self):
@@ -247,7 +247,7 @@ class TestMakeBuild(unittest.TestCase):
                 ("make", "--output-sync=line"),
                 "BUILDSTATUS TIERS package-tests",
                 "BUILDSTATUS TIER_START package-tests",
-                ("python3", "-m", "mozbuild.action.package_tests", "--ab-cd=de"),
+                ("make", "--output-sync=line", "package-tests"),
                 "BUILDSTATUS TIER_FINISH package-tests",
             ],
         )
@@ -269,13 +269,7 @@ class TestMakeBuild(unittest.TestCase):
                 ("make", "--output-sync=line"),
                 "BUILDSTATUS TIERS package upload",
                 "BUILDSTATUS TIER_START package",
-                (
-                    "python3",
-                    "-m",
-                    "mozbuild.action.package_configured",
-                    "--mode=package",
-                    "--ab-cd=de",
-                ),
+                ("make", "--output-sync=line", "package"),
                 "BUILDSTATUS TIER_FINISH package",
                 "BUILDSTATUS TIER_START upload",
                 ("python3", "-m", "mozbuild.action.package_upload", "--ab-cd=de"),
