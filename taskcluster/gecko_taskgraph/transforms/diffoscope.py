@@ -143,7 +143,7 @@ def fill_template(config, tasks):
                     ),
                     "PRE_DIFF": "; ".join(task.get("pre-diff-commands", [])),
                 },
-                "max-run-time": 1800,
+                "max-run-time": 3600,
             },
             "run": {
                 "using": "run-task",

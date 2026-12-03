@@ -1,0 +1,196 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+---
+loader: taskgraph.loader.transform:loader
+
+kind-dependencies:
+    - build-stack-parity
+    - toolchain
+
+transforms:
+    - gecko_taskgraph.transforms.diffoscope:transforms
+    - gecko_taskgraph.transforms.job:transforms
+    - gecko_taskgraph.transforms.task:transforms
+
+task-defaults:
+    tier: 2
+    run-on-projects: []
+    unpack: true
+    fail-on-diff: true
+    args: >-
+        --output-empty
+        --no-default-limits
+        --max-page-size 100000000
+        --max-page-diff-block-lines 10000
+        --exclude-directory-metadata=yes
+        --exclude-command .--line-numbers
+    extra-args: >-
+        --exclude '*_yamls.cached'
+        --exclude '*sbom*.json'
+        --exclude '*perftests.tests*'
+    pre-diff-commands:
+        - >-
+            for s in a b; do
+            u="$ORIG_URL"; if [ $s = b ]; then u="$NEW_URL"; fi;
+            base="${u%/public/build/*}";
+            curl -sSfL --retry 5 "$base" > $s.json;
+            grep -o '"public/build/[^"]*"' $s.json | tr -d '"' | sort > $s/artifacts.txt;
+            for n in $(grep -Ev "/$(basename "$u")\$|/source\.tar\.xz\$|crashreporter-symbols|perfherder-data|build_resources|sccache|config\.log" $s/artifacts.txt); do
+            curl -sSfL --retry 5 --create-dirs -o "$s/${n#public/build/}" "$base/$n";
+            done;
+            for n in $(grep "/$(basename "$u")\$" $s/artifacts.txt); do
+            d="$s/${n#public/build/}";
+            mkdir -p raw "$(dirname "$d")";
+            curl -sSfL --retry 5 -o pkg "$base/$n";
+            if [ "${n%.dmg}" != "$n" ]; then
+            $MOZ_FETCHES_DIR/dmg/dmg extract pkg pkg.hfs;
+            $MOZ_FETCHES_DIR/dmg/hfsplus pkg.hfs extractall / raw;
+            elif [ "${n%.zip}" != "$n" ]; then
+            unzip -q -d raw pkg || test $? -le 1;
+            elif [ "${n%.tar.xz}" != "$n" ]; then
+            tar -C raw -Jxf pkg;
+            fi;
+            (cd raw && find . ! -type d -printf '%M %s %p\n' | sort -k3) > "$d.listing";
+            (cd raw && find . -type f ! -name '*.exe' ! -name '*.dll' ! -name 'maven-metadata.xml*' -exec sha256sum {} + | sort -k2) > "$d.sha256";
+            rm -rf raw pkg pkg.hfs;
+            done; done
+        - >-
+            curl -sSfL --retry 5 -o a.log "${ORIG_URL%/public/build/*}/public/logs/live_backing.log";
+            curl -sSfL --retry 5 -o b.log "${NEW_URL%/public/build/*}/public/logs/live_backing.log"
+        - find a b -name config.status -delete
+        - find a b -name buildhub.json -exec sed -i -E '/"(date|size)":/d' {} +
+        - find a b -name '*.checksums' -exec sed -i -E 's/^[0-9a-f]+ ([a-z0-9]+) [0-9]+ /\1 /' {} +
+        - >-
+            for f in $(find a b -name target.generated-files.tar.gz); do
+            mkdir "${f%.tar.gz}";
+            tar -C "${f%.tar.gz}" -xzf "$f";
+            rm "$f";
+            done
+
+tasks:
+    baseline-linux64-shippable:
+        symbol: BL-linux64-shp
+        original: build-linux64-shippable/opt-stack-parent
+        new: build-linux64-shippable/opt-stack-tip
+        pre-diff-commands:
+            - &check-sides grep -qF facc14b93fe56e9adc56af2a48677df507b137f2 a.log
+            - &extract-xpcshell-tests >-
+                for f in $(find a b -name 'target.xpcshell.tests.tar.zst'); do
+                tar --zstd -tf "$f" > "${f%.tar.zst}.listing";
+                mkdir "${f%.tar.zst}";
+                tar -C "${f%.tar.zst}" --zstd -xf "$f";
+                rm "$f";
+                done
+            - &mask-head-psm >-
+                find a b -name head_psm.js -exec sed -i -E
+                's#^// (toolkit/mozapps/installer/packager\.mk|python/mozbuild/mozbuild/packaging\.py) to make sure#// PACKAGING to make sure#' {} +
+
+    baseline-win64-shippable:
+        symbol: BL-win64-shp
+        original: build-win64-shippable/opt-stack-parent
+        new: build-win64-shippable/opt-stack-tip
+        pre-diff-commands:
+            - *check-sides
+            - &extract-tests >-
+                for f in $(find a b -name '*.tests.tar.zst'); do
+                mkdir "${f%.tar.zst}";
+                tar -C "${f%.tar.zst}" --zstd -xf "$f";
+                rm "$f";
+                done
+            - *mask-head-psm
+            - &extract-jsshell >-
+                for f in $(find a b -name 'target.jsshell.zip'); do
+                unzip -q -d "${f%.zip}" "$f";
+                rm "$f";
+                done
+            - &mask-pdb-guid >-
+                find a b -type f '(' -name '*.exe' -o -name '*.dll' ')'
+                -exec perl -0777 -pi -e 's/RSDS.{16}/"RSDS" . "\0" x 16/gse' {} +
+
+    baseline-win32-shippable:
+        symbol: BL-win32-shp
+        original: build-win32-shippable/opt-stack-parent
+        new: build-win32-shippable/opt-stack-tip
+        pre-diff-commands:
+            - *check-sides
+            - *extract-tests
+            - *mask-head-psm
+            - *extract-jsshell
+            - *mask-pdb-guid
+
+    baseline-macosx64-shippable:
+        symbol: BL-macosx64-shp
+        original: build-macosx64-x64-shippable/opt-stack-parent
+        new: build-macosx64-x64-shippable/opt-stack-tip
+        pre-diff-commands:
+            - *check-sides
+            - *extract-tests
+            - *mask-head-psm
+            - >-
+                for f in $(find a b -name 'target.update_framework_artifacts.zip'); do
+                unzip -q -d "${f%.zip}" "$f";
+                rm "$f";
+                done
+            - >-
+                find a b -type f -perm -100
+                -exec perl -0777 -pi -e 's/\x66\x03\x01\x00.{8}/"\x66\x03\x01\x00" . "\0" x 8/gse' {} +
+
+    baseline-android-aarch64-shippable:
+        symbol: BL-android-aarch64-shp
+        artifact: target.maven.zip
+        unpack: false
+        original: build-android-aarch64-shippable/opt-stack-parent
+        new: build-android-aarch64-shippable/opt-stack-tip
+        pre-diff-commands:
+            - *check-sides
+            - *extract-xpcshell-tests
+            - *mask-head-psm
+            - >-
+                find a b -type f -path '*/generated/aidl_source_output_dir/*' -name '*.java'
+                -exec sed -i -E '/^ \* Using: /s@-d/tmp/aidl[0-9]+\.d @-d/tmp/aidl.d @g' {} +
+            - >-
+                for f in $(find a b -name '*.apk' -o -name '*.aab'); do
+                unzip -q -d "$f.d" "$f" || test $? -le 1;
+                rm "$f";
+                done
+            - find a b -path '*/META-INF/*.RSA' -delete
+            - find a b -name maven-metadata.xml -exec sed -i '/<lastUpdated>/d' {} +
+            - find a b -name 'maven-metadata.xml.*' -delete
+
+    baseline-l10n-linux64:
+        symbol: BL-l10n-linux64
+        artifact: ar/target.tar.xz
+        original: shippable-l10n-linux64-shippable-1/opt-stack-parent
+        new: shippable-l10n-linux64-shippable-1/opt-stack-tip
+        pre-diff-commands:
+            - &parent-side grep -qF facc14b93fe56e9adc56af2a48677df507b137f2 a.log
+            - &mask-locale-config-log >-
+                sed -i '/^public\/build\/[^/]*\/config\.log$/d'
+                a/artifacts.txt b/artifacts.txt
+
+    baseline-l10n-win32:
+        symbol: BL-l10n-win32
+        artifact: ar/target.zip
+        original: shippable-l10n-win32-shippable-1/opt-stack-parent
+        new: shippable-l10n-win32-shippable-1/opt-stack-tip
+        pre-diff-commands:
+            - *parent-side
+            - *mask-locale-config-log
+
+    baseline-source:
+        symbol: BL-source
+        artifact: source.checksums
+        unpack: false
+        original: release-source-firefox-source/opt-stack-parent
+        new: release-source-firefox-source/opt-stack-tip
+        pre-diff-commands:
+            - *parent-side
+
+    reproducibility-win64-shippable:
+        symbol: RP-win64-shp
+        original: build-win64-shippable/opt-stack-tip
+        new: build-win64-shippable/opt-stack-tip-repro
+        pre-diff-commands:
+            - *extract-tests
+            - *mask-pdb-guid

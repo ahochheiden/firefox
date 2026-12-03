@@ -1,0 +1,73 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+---
+loader: taskgraph.loader.transform:loader
+
+transforms:
+    - gecko_taskgraph.transforms.duplicate:transforms
+
+kind-dependencies:
+    - build
+    - release-source
+    - shippable-l10n
+
+tasks:
+    stack-tip:
+        duplicate:
+            kinds:
+                - build
+                - release-source
+                - shippable-l10n
+            suffix: -stack-tip
+            treeherder-symbol-suffix: -st
+            include-labels:
+                - '^build-(linux64|win32|win64|macosx64-x64|android-aarch64)-shippable/opt$'
+                - '^shippable-l10n-(linux64|win32)-shippable-1/opt$'
+                - '^release-source-firefox-source/opt$'
+        attributes:
+            run_on_projects: []
+        task:
+            payload:
+                env:
+                    PYTHONHASHSEED: "0"
+                    SOURCE_DATE_EPOCH: "1795737600"
+
+    stack-tip-repro:
+        duplicate:
+            kinds:
+                - build
+            suffix: -stack-tip-repro
+            treeherder-symbol-suffix: -str
+            include-labels:
+                - '^build-win64-shippable/opt$'
+        attributes:
+            run_on_projects: []
+        task:
+            payload:
+                env:
+                    PYTHONHASHSEED: "0"
+                    SOURCE_DATE_EPOCH: "1795737600"
+
+    stack-parent:
+        duplicate:
+            kinds:
+                - build
+                - release-source
+                - shippable-l10n
+            suffix: -stack-parent
+            treeherder-symbol-suffix: -sp
+            include-labels:
+                - '^build-(linux64|win32|win64|macosx64-x64|android-aarch64)-shippable/opt$'
+                - '^shippable-l10n-(linux64|win32)-shippable-1/opt$'
+                - '^release-source-firefox-source/opt$'
+        attributes:
+            run_on_projects: []
+        task:
+            payload:
+                env:
+                    GECKO_HEAD_REV: facc14b93fe56e9adc56af2a48677df507b137f2
+                    GECKO_HEAD_REF: facc14b93fe56e9adc56af2a48677df507b137f2
+                    GECKO_HEAD_BUNDLE: ""
+                    PYTHONHASHSEED: "0"
+                    SOURCE_DATE_EPOCH: "1795737600"

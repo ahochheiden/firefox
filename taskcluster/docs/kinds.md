@@ -731,6 +731,15 @@ Tasks used to compare pairs of Firefox builds using <https://diffoscope.org/>.
 As of writing, this is mainly meant to be used in try builds, by editing
 taskcluster/kinds/diffoscope/kind.yml for your needs.
 
+## build-stack-parity
+
+Copies of build tasks, one built from the parent of the stack and one built
+from its tip.
+
+## diffoscope-stack-parity
+
+Compare the artifacts of the two build-stack-parity copies of each build task.
+
 ## addon
 
 Tasks used to build/package add-ons.
