@@ -200,7 +200,7 @@ class TestMakeBuild(unittest.TestCase):
                 ("make", "--output-sync=line"),
                 "BUILDSTATUS TIERS buildsymbols uploadsymbols",
                 "BUILDSTATUS TIER_START buildsymbols",
-                ("python3", "-m", "mozbuild.action.package_symbols"),
+                ("make", "buildsymbols"),
                 "BUILDSTATUS TIER_FINISH buildsymbols",
                 "BUILDSTATUS TIER_START uploadsymbols",
                 ("python3", "-m", "mozbuild.action.package_symbols", "--upload"),
@@ -212,7 +212,7 @@ class TestMakeBuild(unittest.TestCase):
                 (call.kwargs["cwd"], call.kwargs["ignore_children"])
                 for call in self.driver.run_process.call_args_list
             ],
-            [(self._tmp.name, True), (self._tmp.name, True)],
+            [(self._tmp.name, True)],
         )
 
     def test_make_build_dump_symbols(self):
@@ -246,7 +246,7 @@ class TestMakeBuild(unittest.TestCase):
                 ("make", "--output-sync=line"),
                 "BUILDSTATUS TIERS package-tests",
                 "BUILDSTATUS TIER_START package-tests",
-                ("python3", "-m", "mozbuild.action.package_tests", "--ab-cd=de"),
+                ("make", "package-tests"),
                 "BUILDSTATUS TIER_FINISH package-tests",
             ],
         )
@@ -268,13 +268,7 @@ class TestMakeBuild(unittest.TestCase):
                 ("make", "--output-sync=line"),
                 "BUILDSTATUS TIERS package upload",
                 "BUILDSTATUS TIER_START package",
-                (
-                    "python3",
-                    "-m",
-                    "mozbuild.action.package_configured",
-                    "--mode=package",
-                    "--ab-cd=de",
-                ),
+                ("make", "package"),
                 "BUILDSTATUS TIER_FINISH package",
                 "BUILDSTATUS TIER_START upload",
                 ("python3", "-m", "mozbuild.action.package_upload", "--ab-cd=de"),
@@ -329,8 +323,12 @@ class TestMakeBuild(unittest.TestCase):
         status, calls, full = self._run(
             make_extra=["MOZBUILD_MANAGE_SCCACHE_DAEMON=/sccache"],
             environ={"MOZ_AUTOMATION": "1", "UPLOAD_PATH": self._tmp.name},
-            append_env={"MOZ_AUTOMATION_CHECK": "1"},
-            substs={"COMPILE_ENVIRONMENT": True, "PYTHON3": "python3"},
+            append_env={"MOZ_AUTOMATION_CHECK": "1", "MOZ_AUTOMATION_PACKAGE": "1"},
+            substs={
+                "COMPILE_ENVIRONMENT": True,
+                "MOZ_UI_LOCALE": "de",
+                "PYTHON3": "python3",
+            },
             post_status=0,
             build=self._backend(0),
         )
@@ -342,7 +340,16 @@ class TestMakeBuild(unittest.TestCase):
                 ("/sccache", "--start-server"),
                 ("backend",),
                 ("post-steps",),
-                "BUILDSTATUS TIERS check",
+                "BUILDSTATUS TIERS package check",
+                "BUILDSTATUS TIER_START package",
+                (
+                    "python3",
+                    "-m",
+                    "mozbuild.action.package_configured",
+                    "--mode=package",
+                    "--ab-cd=de",
+                ),
+                "BUILDSTATUS TIER_FINISH package",
                 "BUILDSTATUS TIER_START check",
                 ("python3", "-m", "mozbuild.action.check_tests"),
                 "BUILDSTATUS TIER_FINISH check",
