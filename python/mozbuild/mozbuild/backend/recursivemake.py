@@ -20,6 +20,7 @@ from mozbuild.backend.common import (
     COMPILE_DESCRIPTIONS,
     CPP_UNIT_TESTS_INSTALL_TARGET,
     INSTALL_MANIFEST_BASES,
+    LINK_DESCRIPTIONS,
     PREBUILT_LIBRARY_SUFFIXES,
     TARGET_ACTIONS,
     add_chrome_manifests,
@@ -29,6 +30,7 @@ from mozbuild.backend.common import (
     add_test_support_file,
     configured_defines,
     install_manifest_base,
+    link_flag_sets,
     linkable_install_target,
     locale_repack_description,
     objdir_preprocess_entries,
@@ -169,6 +171,14 @@ def compile_flags_mk():
         if description.color:
             flags.append("$(MOZ_COLOR_CFLAGS)")
         lines.append(f"{COMPILE_FLAGS_VARIABLES[key]} = {' '.join(flags)}\n")
+    return "".join(lines)
+
+
+def link_flags_mk(substs):
+    lines = []
+    for kind in LINK_DESCRIPTIONS:
+        flags = [f"$({flag_set})" for flag_set in link_flag_sets(kind, substs)]
+        lines.append(f"{kind.upper()}_LINK_FLAGS = {' '.join(flags)}\n")
     return "".join(lines)
 
 
@@ -1354,6 +1364,10 @@ class RecursiveMakeBackend(MakeBackend):
             mozpath.join(self.environment.topobjdir, "config", "compile-flags.mk")
         ) as fh:
             fh.write(compile_flags_mk())
+        with self._write_file(
+            mozpath.join(self.environment.topobjdir, "config", "link-flags.mk")
+        ) as fh:
+            fh.write(link_flags_mk(self.environment.substs))
 
         self._write_master_test_manifests(self._install_manifests, self._test_manifests)
 
