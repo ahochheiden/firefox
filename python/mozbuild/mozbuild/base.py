@@ -46,6 +46,16 @@ except Exception:
 BUILD_LOG_SUBDIR = os.path.join("logs", "build")
 
 
+def crash_diagnostics_environment(environ):
+    if (
+        environ.get("MOZ_AUTOMATION")
+        and "CLANG_CRASH_DIAGNOSTICS_DIR" not in environ
+        and (upload_path := environ.get("UPLOAD_PATH"))
+    ):
+        return {"CLANG_CRASH_DIAGNOSTICS_DIR": upload_path}
+    return {}
+
+
 def split_job_flags(make_flags):
     num_jobs = 0
     other_flags = []
@@ -904,6 +914,7 @@ class MozbuildObject(ProcessExecutionMixin):
             fn = self._run_command_in_srcdir
 
         append_env = dict(append_env or ())
+        append_env.update(crash_diagnostics_environment({**os.environ, **append_env}))
         append_env["MACH"] = "1"
 
         params = {
