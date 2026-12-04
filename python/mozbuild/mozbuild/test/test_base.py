@@ -23,6 +23,7 @@ from mozbuild.base import (
     MachCommandBase,
     MozbuildObject,
     PathArgument,
+    crash_diagnostics_environment,
     split_job_flags,
 )
 from mozbuild.test.common import prepare_tmp_topsrcdir
@@ -456,7 +457,7 @@ class FakeMozbuildObject(MozbuildObject):
 
 
 class TestRunMake(unittest.TestCase):
-    def _args(self, append_env, makeflags=""):
+    def _run_make(self, append_env, environ):
         base = FakeMozbuildObject()
         with mock.patch.object(
             FakeMozbuildObject,
@@ -465,9 +466,12 @@ class TestRunMake(unittest.TestCase):
             return_value={"GMAKE": "make"},
         ), mock.patch.object(base, "_ensure_objdir_exists"), mock.patch.object(
             base, "_run_command_in_objdir"
-        ) as run, mock.patch.dict(os.environ, {"MAKEFLAGS": makeflags}):
+        ) as run, mock.patch.dict(os.environ, environ):
             base._run_make(target="export", num_jobs=8, append_env=append_env)
-        return run.call_args.kwargs["args"]
+        return run.call_args.kwargs
+
+    def _args(self, append_env, makeflags=""):
+        return self._run_make(append_env, {"MAKEFLAGS": makeflags})["args"]
 
     def test_run_make_jobs(self):
         self.assertEqual(self._args(None), ["make", "-j8", "-s", "-w", "export"])
@@ -481,6 +485,53 @@ class TestRunMake(unittest.TestCase):
         self.assertEqual(
             self._args(None, "-j4 --jobserver-auth=3,4"),
             ["make", "-j8", "-s", "-w", "export"],
+        )
+
+    def test_run_make_crash_diagnostics(self):
+        environ = {
+            "MAKEFLAGS": "",
+            "MOZ_AUTOMATION": "1",
+            "UPLOAD_PATH": "/upload",
+        }
+        self.assertEqual(
+            self._run_make(None, environ)["append_env"],
+            {"CLANG_CRASH_DIAGNOSTICS_DIR": "/upload", "MACH": "1"},
+        )
+        self.assertEqual(
+            self._run_make({"UPLOAD_PATH": "/locale"}, environ)["append_env"],
+            {
+                "CLANG_CRASH_DIAGNOSTICS_DIR": "/locale",
+                "MACH": "1",
+                "UPLOAD_PATH": "/locale",
+            },
+        )
+        self.assertEqual(
+            self._run_make({"CLANG_CRASH_DIAGNOSTICS_DIR": "/caller"}, environ)[
+                "append_env"
+            ],
+            {"CLANG_CRASH_DIAGNOSTICS_DIR": "/caller", "MACH": "1"},
+        )
+
+
+class TestCrashDiagnosticsEnvironment(unittest.TestCase):
+    def test_crash_diagnostics_environment(self):
+        automation = {"MOZ_AUTOMATION": "1"}
+        self.assertEqual(
+            crash_diagnostics_environment({**automation, "UPLOAD_PATH": "/upload"}),
+            {"CLANG_CRASH_DIAGNOSTICS_DIR": "/upload"},
+        )
+        self.assertEqual(crash_diagnostics_environment({"UPLOAD_PATH": "/upload"}), {})
+        self.assertEqual(
+            crash_diagnostics_environment({**automation, "UPLOAD_PATH": ""}), {}
+        )
+        self.assertEqual(crash_diagnostics_environment(automation), {})
+        self.assertEqual(
+            crash_diagnostics_environment({
+                **automation,
+                "UPLOAD_PATH": "/upload",
+                "CLANG_CRASH_DIAGNOSTICS_DIR": "/task",
+            }),
+            {},
         )
 
 

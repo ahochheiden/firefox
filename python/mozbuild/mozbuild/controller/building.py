@@ -45,7 +45,7 @@ from rich.live import Live
 from rich.text import Text
 
 from ..backend import get_backend_class
-from ..base import MozbuildObject, split_job_flags
+from ..base import MozbuildObject, crash_diagnostics_environment, split_job_flags
 from ..compilation.warnings import (
     RE_STRIP_COLORS,
     WarningsCollector,
@@ -1948,6 +1948,7 @@ class BuildDriver(MozbuildObject):
         line_handler = line_handler or on_line
 
         append_env = dict(append_env or {})
+        append_env.update(crash_diagnostics_environment({**os.environ, **append_env}))
         sccache = None
 
         # Back when client.mk was used, `mk_add_options "export ..."` lines

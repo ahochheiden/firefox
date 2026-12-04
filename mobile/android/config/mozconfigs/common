@@ -12,8 +12,6 @@ export GRADLE_MAVEN_REPOSITORIES="file://$MOZ_FETCHES_DIR/android-gradle-depende
 export NIMBUS_FML_REPOSITORY="$MOZ_FETCHES_DIR/android-gradle-dependencies/nimbus-fml"
 
 if [ -z "$NO_NDK" -a -z "$USE_ARTIFACT" ]; then
-    CFLAGS="$CFLAGS -fcrash-diagnostics-dir=${UPLOAD_PATH}"
-    CXXFLAGS="$CXXFLAGS -fcrash-diagnostics-dir=${UPLOAD_PATH}"
     # Make sure that any host binaries we build use whatever libraries clang
     # linked against, rather than what's on the system.
     mk_add_options "export LD_LIBRARY_PATH=$MOZ_FETCHES_DIR/clang/lib"

@@ -12,7 +12,7 @@ from unittest import mock
 
 import mozunit
 
-from mozbuild.controller import jobserver
+from mozbuild.controller import building, jobserver
 from mozbuild.controller.building import BuildDriver
 
 
@@ -188,6 +188,24 @@ class TestRunClientMk(unittest.TestCase):
             with open(os.path.join(tmp, ".mozconfig-client-mk")) as fh:
                 lines = fh.read().splitlines()
         self.assertEqual(lines[0], "MOZ_MAKE_FLAGS=--output-sync=target")
+
+
+class TestConfigure(unittest.TestCase):
+    def test_configure_crash_diagnostics(self):
+        driver = mock.Mock(
+            topsrcdir="/src", topobjdir="/obj", mozconfig={"make_extra": []}
+        )
+        environ = {"MOZ_AUTOMATION": "1", "UPLOAD_PATH": "/upload"}
+        with mock.patch.object(building, "mkdir"), mock.patch.object(
+            building, "CommandSiteManager"
+        ), mock.patch.object(building, "get_virtualenv_base_dir"), mock.patch.object(
+            building.subprocess, "Popen"
+        ) as popen, mock.patch.dict(os.environ, environ):
+            popen.return_value.__enter__.return_value.stdout = []
+            BuildDriver.configure(driver, mock.Mock())
+        self.assertEqual(
+            popen.call_args.kwargs["env"]["CLANG_CRASH_DIAGNOSTICS_DIR"], "/upload"
+        )
 
 
 if __name__ == "__main__":
